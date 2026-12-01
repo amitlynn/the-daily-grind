@@ -79,7 +79,7 @@ async function fetchAll(table, cols, order) {
 async function loadAll() {
   const [g, p, res] = await Promise.all([
     sb.from("games").select("*").eq("active", true).order("sort_order"),
-    sb.from("players").select("id,name,avatar,created_at,games_confirmed_at,approved_at,is_admin").order("created_at"),
+    sb.from("players").select("id,name,avatar,created_at,games_confirmed_at,approved_at,is_admin,rejected_at").order("created_at"),
     fetchAll("results", "id,player_id,game_id,play_date,score,top_pct,proof_url,created_at", "play_date")
   ]);
   if (g.error) throw g.error; if (p.error) throw p.error;
@@ -104,13 +104,21 @@ async function loadAll() {
   // penalties/points pool only for approved players, and only from the day after approval
   const ilDate = ts => new Intl.DateTimeFormat("en-CA", { timeZone: C.TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ts)).filter(x => x.type !== "literal").map(x => x.value).join("-");
   const apr = {}; p.data.forEach(x => { if (x.is_admin) apr[x.id] = "0000-00-00"; else if (x.approved_at) apr[x.id] = S.addDays(ilDate(x.approved_at), 1); });
-  playerGames = playerGames.filter(pg => apr[pg.player_id]).map(pg => ({ ...pg, since: pg.since > apr[pg.player_id] ? pg.since : apr[pg.player_id] }));
+  // everyone registered to a game is in that game's pool (0 points until they play), approved or not
+  void apr;
+  const rejected = new Set(p.data.filter(x => x.rejected_at && !x.approved_at).map(x => x.id));
+  playerGames = playerGames.filter(pg => !rejected.has(pg.player_id));
   if (state.me && state.me.id) {
     const st = await sb.rpc("my_status", { p_id: state.me.id, p_secret: state.me.secret });
     state.status = st.error ? null : st.data;
     if (state.status?.is_admin) { const l = await loadAdmin(); state.pendingCount = l ? l.filter(x => !x.approved && !x.rejected && x.real_name).length : 0; }
   }
-  state.games = games; state.players = p.data; state.results = res; state.playerGames = playerGames; state.reactions = reactions;
+  // a result counts only if the player is registered to that game (one-time cleanup rule; from now on the server blocks it anyway)
+  const reg = new Set(playerGames.map(pg => pg.player_id + "|" + pg.game_id));
+  state.allResults = res;
+  state.hiddenIds = new Set(res.filter(r => !reg.has(r.player_id + "|" + r.game_id)).map(r => r.id));
+  const counted = res.filter(r => !state.hiddenIds.has(r.id));
+  state.games = games; state.players = p.data; state.results = counted; state.playerGames = playerGames; state.reactions = reactions;
   state.gmap = Object.fromEntries(games.map(x => [x.id, x]));
   state.pmap = Object.fromEntries(p.data.map(x => [x.id, x]));
   S.annotate(state.results, state.games);
@@ -289,7 +297,7 @@ async function admDeleteUser(id) {
   if (await admRpc("admin_delete_player", { p_target: id }, "נמחק")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
 }
 function admResults() {
-  let list = [...state.results];
+  let list = [...(state.allResults || state.results)];
   if (ADM.fPlayer) list = list.filter(r => r.player_id === ADM.fPlayer);
   if (ADM.fGame) list = list.filter(r => r.game_id === ADM.fGame);
   if (ADM.fDate) list = list.filter(r => r.play_date === ADM.fDate);
@@ -302,18 +310,18 @@ function admResults() {
     <div class="muted small" style="margin:8px 0">${list.length} תוצאות${list.length > 150 ? " (מוצגות 150 הראשונות)" : ""}</div>
     <div class="list">${list.slice(0, 150).map(r => { const g = state.gmap[r.game_id]; return `<div class="li adm">
       <img class="thumb" src="${esc(r.proof_url)}" loading="lazy" onclick="openProof('${r.id}')" alt="">
-      <div class="grow"><b>${esc(P(r.player_id).name)}</b> · ${esc(g?.name || r.game_id)}<div class="muted small">${shortDate(r.play_date)} · ${fmtScore(g, r.score)}${r.top_pct != null ? " · " + fmtTop(+r.top_pct) : ""}</div></div>
+      <div class="grow"><b>${esc(P(r.player_id).name)}</b> · ${esc(g?.name || r.game_id)}${state.hiddenIds?.has(r.id) ? ` <span class="tag bad">לא נספר – לא רשום</span>` : ""}<div class="muted small">${shortDate(r.play_date)} · ${fmtScore(g, r.score)}${r.top_pct != null ? " · " + fmtTop(+r.top_pct) : ""}</div></div>
       <button class="btn small ghost" onclick="admEditResult('${r.id}')">✏️</button><button class="btn small danger" onclick="admDeleteResult('${r.id}')">🗑️</button></div>`; }).join("") || `<div class="empty">אין תוצאות</div>`}</div></div>`;
 }
 async function admEditResult(id) {
-  const r = state.results.find(x => x.id === id); const g = state.gmap[r.game_id];
+  const r = state.allResults.find(x => x.id === id); const g = state.gmap[r.game_id];
   const s = prompt(`ניקוד חדש ל-${P(r.player_id).name} ב-${g?.name}:`, r.score); if (s === null || s.trim() === "" || isNaN(+s)) return;
   let t = r.top_pct;
   if (g?.has_pct !== false) { const tt = prompt("אחוזון (Top X%) – השאר ריק אם אין:", r.top_pct ?? ""); if (tt === null) return; t = tt.trim() === "" ? null : +tt; }
   if (await admRpc("admin_edit_result", { p_result: id, p_score: +s, p_top_pct: t }, "עודכן ✓")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
 }
 async function admDeleteResult(id) {
-  const r = state.results.find(x => x.id === id);
+  const r = state.allResults.find(x => x.id === id);
   if (!confirm(`למחוק את התוצאה של ${P(r.player_id).name} ב-${state.gmap[r.game_id]?.name} (${shortDate(r.play_date)})?`)) return;
   if (await admRpc("admin_delete_result", { p_result: id }, "נמחק")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
 }
@@ -468,7 +476,7 @@ function viewToday() {
 
   if (state.status?.is_admin && state.pendingCount) h += `<a class="card row adm-alert" href="#admin"><span style="font-size:24px">🛡️</span><div class="grow"><b>${state.pendingCount} משתמשים מחכים לאישור שלך</b><div class="muted small">לחץ כדי לאשר</div></div><span>←</span></a>`;
   // who hasn't played (today) / who skipped (past)
-  const pending = state.players.filter(p => p.approved_at || p.is_admin).map(p => {
+  const pending = state.players.filter(p => !p.rejected_at).map(p => {
     const req = myGames(p.id, d).filter(g => !dayRes.some(r => r.player_id === p.id && r.game_id === g.id));
     return { p, req };
   }).filter(x => x.req.length);
@@ -658,7 +666,7 @@ function viewPlayer(id) {
 /* ---------- me ---------- */
 function viewMe() {
   const me = state.me; let av = me.avatar;
-  const mine = state.results.filter(r => r.player_id === me.id).sort((a, b) => b.play_date.localeCompare(a.play_date));
+  const mine = state.allResults.filter(r => r.player_id === me.id).sort((a, b) => b.play_date.localeCompare(a.play_date));
   const sel = openGames(me.id);
   const leaving = leavingGames(me.id);
   $("#app").innerHTML = `<h2>הפרופיל שלי</h2>
@@ -672,7 +680,7 @@ function viewMe() {
     <p class="muted small">באייפון: Safari ← כפתור שיתוף ← "הוסף למסך הבית".</p><button class="btn sec block hidden" id="install">התקן עכשיו</button></div>
   <div class="card"><h3>🔑 קוד העברה</h3><p class="muted small top0">להתחברות ממכשיר אחר. אל תשתף אותו.</p>
     <div class="code hidden" id="cd">${esc(me.secret)}</div><div class="row"><button class="btn sec grow" id="show">הצג</button><button class="btn sec grow" id="copy">העתק</button></div></div>
-  <div class="card"><h3>התוצאות שלי (${mine.length})</h3><div class="list">${mine.slice(0, 60).map(r => `<div class="li"><span class="av">${esc(state.gmap[r.game_id]?.emoji)}</span><span class="name">${esc(state.gmap[r.game_id]?.name)} <span class="muted small">${shortDate(r.play_date)}</span></span><span class="grow"></span><span class="score">${fmtScore(state.gmap[r.game_id], r.score)}</span><button class="btn small danger" data-del="${r.id}">מחק</button></div>`).join("") || `<div class="empty">אין עדיין</div>`}</div></div>
+  <div class="card"><h3>התוצאות שלי (${mine.length})</h3><div class="list">${mine.slice(0, 60).map(r => `<div class="li"><span class="av">${esc(state.gmap[r.game_id]?.emoji)}</span><span class="name">${esc(state.gmap[r.game_id]?.name)} <span class="muted small">${shortDate(r.play_date)}</span></span>${state.hiddenIds.has(r.id) ? `<span class="tag bad" title="לא רשום למשחק">לא נספר</span>` : ""}<span class="grow"></span><span class="score">${fmtScore(state.gmap[r.game_id], r.score)}</span><button class="btn small danger" data-del="${r.id}">מחק</button></div>`).join("") || `<div class="empty">אין עדיין</div>`}</div></div>
   <div id="adm"></div>
   <button class="btn ghost block" id="out">התנתק מהמכשיר</button>`;
   if (state.status?.is_admin) $("#adm").innerHTML = `<a class="btn block big" href="#admin" style="margin-bottom:12px">🛡️ מסך ניהול</a>`;
