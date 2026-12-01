@@ -219,3 +219,17 @@ a.tag{text-decoration:underline}
 .admin h4{margin:14px 0 6px;font-size:13px;color:var(--mute)}
 .li.adm{cursor:default;gap:6px}
 .adm-alert{gap:12px;border-color:var(--gold);background:linear-gradient(135deg,#ffcf4a22,var(--card))}
+
+.admbtn{position:relative;margin-left:6px;padding:6px 9px!important}
+.admbtn i{position:absolute;top:-6px;left:-6px;background:var(--bad);color:#fff;font-style:normal;font-size:10px;font-weight:800;border-radius:999px;min-width:17px;height:17px;display:grid;place-items:center;padding:0 4px}
+.me-chip{display:flex;align-items:center}
+.adm-user{background:var(--bg2);border-radius:12px;padding:10px}
+.wrapbtn{flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag.good{color:var(--good)}.tag.bad{color:var(--bad)}.tag.warn{color:var(--gold)}
+.li.adm .thumb{width:40px;height:40px;border-radius:8px;object-fit:cover;flex:none;cursor:pointer}
+.li.off{opacity:.55}
+.filters{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+select{width:100%;background:var(--input);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 6px;font:inherit;font-size:14px}
+
+.brand{white-space:nowrap;font-size:17px}
+.me-chip a:last-child{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}

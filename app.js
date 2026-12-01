@@ -121,7 +121,7 @@ async function loadAll() {
 }
 
 /* ---------- router ---------- */
-const routes = { today: viewToday, tables: viewTables, wrapped: viewWrapped, records: viewRecords, players: viewPlayers, player: viewPlayer, me: viewMe };
+const routes = { admin: viewAdmin, today: viewToday, tables: viewTables, wrapped: viewWrapped, records: viewRecords, players: viewPlayers, player: viewPlayer, me: viewMe };
 function render() {
   if (!state.loaded) return;
   if (!state.me) { $("#nav").classList.add("hidden"); $("#fab").classList.add("hidden"); $("#me-chip").innerHTML = ""; setTimeout(maybeInstall, 400); return viewWelcome(); }
@@ -129,7 +129,7 @@ function render() {
   if (!st.is_admin && (!st.real_name || !st.approved)) { $("#nav").classList.add("hidden"); $("#fab").classList.add("hidden"); $("#me-chip").innerHTML = `${esc(state.me.avatar)} ${esc(state.me.name)}`; return !st.real_name ? viewRealName() : viewPending(st.rejected); }
   if (!state.pmap[state.me.id].games_confirmed_at) { $("#nav").classList.add("hidden"); $("#fab").classList.add("hidden"); return viewChooseGames(); }
   $("#nav").classList.remove("hidden"); $("#fab").classList.remove("hidden");
-  $("#me-chip").innerHTML = `<a href="#player/${state.me.id}">${esc(state.me.avatar)} ${esc(state.me.name)}</a>`;
+  $("#me-chip").innerHTML = `${st.is_admin ? `<a href="#admin" class="admbtn" title="ניהול">🛡️${state.pendingCount ? `<i>${state.pendingCount}</i>` : ""}</a>` : ""}<a href="#player/${state.me.id}">${esc(state.me.avatar)} ${esc(state.me.name)}</a>`;
   const [r, arg] = (location.hash.slice(1) || "today").split("/");
   const tab = r === "player" || r === "players" ? "tables" : r;
   $$(".nav a").forEach(a => a.classList.toggle("on", a.dataset.r === tab));
@@ -237,6 +237,125 @@ function adminSection(list) {
     <h4>מאושרים (${ok.length})</h4><div class="list">${ok.map(x => row(x, x.is_admin ? `<span class="tag">מנהל</span>` : `<button class="btn small ghost" onclick="setApproval('${x.id}',false)">בטל</button>`)).join("")}</div>
     ${rej.length ? `<h4>נדחו (${rej.length})</h4><div class="list">${rej.map(x => row(x, `<button class="btn small" onclick="setApproval('${x.id}',true)">אשר</button>`)).join("")}</div>` : ""}
   </div>`;
+}
+
+/* ---------- admin screen (only for admins) ---------- */
+const ADM = { tab: "users", fPlayer: "", fGame: "", fDate: "", games: null };
+async function admRpc(fn, args, okMsg) {
+  const { data, error } = await sb.rpc(fn, { p_id: state.me.id, p_secret: state.me.secret, ...args });
+  if (error) { toast(errMsg(error), 1); return null; }
+  if (okMsg) toast(okMsg);
+  return data ?? true;
+}
+async function viewAdmin() {
+  if (!state.status?.is_admin) { location.hash = "#today"; return; }
+  $("#app").innerHTML = `<div class="loading">טוען ניהול…</div>`;
+  const [list, games] = await Promise.all([loadAdmin(), admRpc("admin_games", {})]);
+  if (!list) return;
+  ADM.games = games || state.games;
+  const pend = list.filter(x => !x.approved && !x.rejected && x.real_name).length;
+  const tabs = [["users", `👥 משתמשים${pend ? ` (${pend})` : ""}`], ["results", "📋 תוצאות"], ["comments", "💬 תגובות"], ["games", "🎮 משחקים"]];
+  let h = `<h2>🛡️ מסך ניהול</h2>
+  <div class="grid3"><div class="stat"><b>${list.filter(x => x.approved).length}</b><span>מאושרים</span></div><div class="stat"><b class="${pend ? "bad" : ""}">${pend}</b><span>ממתינים</span></div><div class="stat"><b>${state.results.length}</b><span>תוצאות</span></div></div>
+  <div class="tabs">${tabs.map(([k, v]) => `<button class="chip ${ADM.tab === k ? "on" : ""}" data-at="${k}">${v}</button>`).join("")}</div>`;
+  if (ADM.tab === "users") h += admUsers(list);
+  if (ADM.tab === "results") h += admResults();
+  if (ADM.tab === "comments") h += admComments();
+  if (ADM.tab === "games") h += admGames();
+  $("#app").innerHTML = h;
+  $$("[data-at]").forEach(b => b.onclick = () => { ADM.tab = b.dataset.at; viewAdmin(); });
+  $$("[data-af]").forEach(s => s.onchange = () => { ADM[s.dataset.af] = s.value; viewAdmin(); });
+  if ($("#gform")) $("#gform").onsubmit = saveGameForm;
+}
+function admUsers(list) {
+  const cnt = id => state.results.filter(r => r.player_id === id).length;
+  const status = x => x.is_admin ? `<span class="tag">מנהל</span>` : x.approved ? `<span class="tag good">מאושר</span>` : x.rejected ? `<span class="tag bad">נדחה</span>` : x.real_name ? `<span class="tag warn">ממתין</span>` : `<span class="tag">בלי שם</span>`;
+  const order = x => (x.is_admin ? 3 : x.approved ? 2 : x.rejected ? 4 : x.real_name ? 0 : 1);
+  return `<div class="card"><div class="list">${[...list].sort((p, q) => order(p) - order(q)).map(x => `
+    <div class="adm-user"><div class="row"><span class="av">${esc(x.avatar)}</span><div class="grow"><b>${esc(x.name)}</b> ${status(x)}<div class="muted small">${x.real_name ? "שם: " + esc(x.real_name) : "לא מילא שם פרטי"} · ${cnt(x.id)} תוצאות · נרשם ${shortDate(x.created_at.slice(0, 10))}</div></div></div>
+    ${x.is_admin ? "" : `<div class="row wrapbtn">
+      ${!x.approved ? `<button class="btn small" onclick="setApproval('${x.id}',true).then(viewAdmin)">✓ אשר</button>` : ""}
+      ${x.approved ? `<button class="btn small sec" onclick="setApproval('${x.id}',false).then(viewAdmin)">בטל אישור</button>` : !x.rejected ? `<button class="btn small sec" onclick="setApproval('${x.id}',false).then(viewAdmin)">✕ דחה</button>` : ""}
+      <button class="btn small ghost" onclick="admRename('${x.id}')">✏️ שנה שם</button>
+      <button class="btn small danger" onclick="admDeleteUser('${x.id}')">🗑️ מחק</button></div>`}</div>`).join("")}</div></div>`;
+}
+async function admRename(id) {
+  const n = prompt("שם משתמש חדש:", P(id).name); if (!n) return;
+  if (await admRpc("admin_rename_player", { p_target: id, p_name: n }, "השם שונה ✓")) { await refresh(); location.hash = "#admin"; }
+}
+async function admDeleteUser(id) {
+  const c = state.results.filter(r => r.player_id === id).length;
+  if (!confirm(`למחוק את ${P(id).name}?\nזה ימחק גם ${c} תוצאות, תגובות וריאקשנים שלו. אי אפשר לבטל.`)) return;
+  if (await admRpc("admin_delete_player", { p_target: id }, "נמחק")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
+}
+function admResults() {
+  let list = [...state.results];
+  if (ADM.fPlayer) list = list.filter(r => r.player_id === ADM.fPlayer);
+  if (ADM.fGame) list = list.filter(r => r.game_id === ADM.fGame);
+  if (ADM.fDate) list = list.filter(r => r.play_date === ADM.fDate);
+  list.sort((p, q) => q.play_date.localeCompare(p.play_date) || (q.created_at || "").localeCompare(p.created_at || ""));
+  const dates = [...new Set(state.results.map(r => r.play_date))].sort().reverse();
+  return `<div class="card"><div class="filters">
+      <select data-af="fPlayer"><option value="">כל השחקנים</option>${state.players.map(p => `<option value="${p.id}" ${ADM.fPlayer === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>
+      <select data-af="fGame"><option value="">כל המשחקים</option>${state.games.map(g => `<option value="${g.id}" ${ADM.fGame === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select>
+      <select data-af="fDate"><option value="">כל הימים</option>${dates.map(d => `<option value="${d}" ${ADM.fDate === d ? "selected" : ""}>${shortDate(d)}</option>`).join("")}</select></div>
+    <div class="muted small" style="margin:8px 0">${list.length} תוצאות${list.length > 150 ? " (מוצגות 150 הראשונות)" : ""}</div>
+    <div class="list">${list.slice(0, 150).map(r => { const g = state.gmap[r.game_id]; return `<div class="li adm">
+      <img class="thumb" src="${esc(r.proof_url)}" loading="lazy" onclick="openProof('${r.id}')" alt="">
+      <div class="grow"><b>${esc(P(r.player_id).name)}</b> · ${esc(g?.name || r.game_id)}<div class="muted small">${shortDate(r.play_date)} · ${fmtScore(g, r.score)}${r.top_pct != null ? " · " + fmtTop(+r.top_pct) : ""}</div></div>
+      <button class="btn small ghost" onclick="admEditResult('${r.id}')">✏️</button><button class="btn small danger" onclick="admDeleteResult('${r.id}')">🗑️</button></div>`; }).join("") || `<div class="empty">אין תוצאות</div>`}</div></div>`;
+}
+async function admEditResult(id) {
+  const r = state.results.find(x => x.id === id); const g = state.gmap[r.game_id];
+  const s = prompt(`ניקוד חדש ל-${P(r.player_id).name} ב-${g?.name}:`, r.score); if (s === null || s.trim() === "" || isNaN(+s)) return;
+  let t = r.top_pct;
+  if (g?.has_pct !== false) { const tt = prompt("אחוזון (Top X%) – השאר ריק אם אין:", r.top_pct ?? ""); if (tt === null) return; t = tt.trim() === "" ? null : +tt; }
+  if (await admRpc("admin_edit_result", { p_result: id, p_score: +s, p_top_pct: t }, "עודכן ✓")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
+}
+async function admDeleteResult(id) {
+  const r = state.results.find(x => x.id === id);
+  if (!confirm(`למחוק את התוצאה של ${P(r.player_id).name} ב-${state.gmap[r.game_id]?.name} (${shortDate(r.play_date)})?`)) return;
+  if (await admRpc("admin_delete_result", { p_result: id }, "נמחק")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
+}
+function admComments() {
+  const list = [...state.comments].sort((p, q) => q.created_at.localeCompare(p.created_at));
+  return `<div class="card"><div class="list">${list.slice(0, 150).map(c => { const r = state.results.find(x => x.id === c.result_id); return `<div class="li adm">
+    <span class="av">${esc(P(c.player_id).avatar)}</span><div class="grow"><b>${esc(P(c.player_id).name)}</b> <span class="muted small">${timeAgo(c.created_at)}${r ? ` · על ${esc(P(r.player_id).name)} ב-${esc(state.gmap[r.game_id]?.name || "")}` : ""}</span><div>${esc(c.body)}</div></div>
+    <button class="btn small danger" onclick="admDeleteComment('${c.id}')">🗑️</button></div>`; }).join("") || `<div class="empty">אין תגובות</div>`}</div></div>`;
+}
+async function admDeleteComment(id) {
+  if (!confirm("למחוק את התגובה?")) return;
+  if (await admRpc("admin_delete_comment", { p_comment: id }, "נמחק")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
+}
+function admGames() {
+  const e = ADM.editGame ? ADM.games.find(g => g.id === ADM.editGame) : null;
+  const v = (k, d = "") => esc(e ? (e[k] ?? d) : d);
+  return `<div class="card"><div class="list">${ADM.games.map(g => `<div class="li adm ${g.active ? "" : "off"}">
+      <span class="gi" style="--c:${gameColor(g)}">${esc(g.emoji)}</span><div class="grow"><b>${esc(g.name)}</b>${g.active ? "" : ` <span class="tag">מוסתר</span>`}<div class="muted small">${g.higher_better ? "גבוה = טוב" : "נמוך = טוב"}${g.max_score != null ? ` · מקס׳ ${g.max_score}` : ""}${g.has_pct ? " · עם אחוזון" : ""}</div></div>
+      <button class="btn small ghost" onclick="ADM.editGame='${g.id}';viewAdmin()">✏️</button>
+      <button class="btn small ${g.active ? "sec" : ""}" onclick="admToggleGame('${g.id}',${!g.active})">${g.active ? "הסתר" : "הצג"}</button></div>`).join("")}</div></div>
+  <form class="card" id="gform"><h3>${e ? "עריכת " + esc(e.name) : "➕ הוספת משחק"}</h3>
+    <div class="two"><div><label>שם</label><input name="name" value="${v("name")}" required></div><div><label>אימוג'י</label><input name="emoji" value="${v("emoji", "🎮")}"></div></div>
+    <label>קישור</label><input name="url" value="${v("url", "https://")}" dir="ltr" required>
+    ${e ? `<input type="hidden" name="id" value="${esc(e.id)}">` : `<label>מזהה (באנגלית)</label><input name="id" dir="ltr" placeholder="למשל connections" required>`}
+    <div class="two"><div><label>מה טוב?</label><select name="higher_better"><option value="true" ${!e || e.higher_better ? "selected" : ""}>גבוה = טוב</option><option value="false" ${e && !e.higher_better ? "selected" : ""}>נמוך = טוב</option></select></div>
+      <div><label>אחוזון מהמשחק?</label><select name="has_pct"><option value="false" ${!e || !e.has_pct ? "selected" : ""}>לא</option><option value="true" ${e && e.has_pct ? "selected" : ""}>כן (חובה)</option></select></div></div>
+    <div class="two"><div><label>ניקוד מינימלי</label><input name="min_score" type="number" step="any" value="${v("min_score", "0")}"></div><div><label>ניקוד מקסימלי</label><input name="max_score" type="number" step="any" value="${v("max_score")}"></div></div>
+    <div class="two"><div><label>שם הניקוד</label><input name="score_label" value="${v("score_label", "ניקוד")}"></div><div><label>ספרות אחרי הנקודה</label><input name="decimals" type="number" min="0" max="3" value="${v("decimals", "0")}"></div></div>
+    <label>הסבר קטן (מה לכתוב)</label><input name="hint" value="${v("hint")}">
+    <div style="height:12px"></div><button class="btn block" type="submit">${e ? "שמור שינויים" : "הוסף משחק"}</button>
+    ${e ? `<button class="btn ghost block" type="button" style="margin-top:8px" onclick="ADM.editGame=null;viewAdmin()">ביטול</button>` : ""}</form>`;
+}
+async function saveGameForm(ev) {
+  ev.preventDefault();
+  const f = Object.fromEntries(new FormData(ev.target).entries());
+  f.higher_better = f.higher_better === "true"; f.has_pct = f.has_pct === "true";
+  if (!ADM.editGame) f.sort_order = String(Math.max(0, ...ADM.games.map(g => g.sort_order || 0)) + 10);
+  if (await admRpc("admin_save_game", { p_game: f }, ADM.editGame ? "נשמר ✓" : "המשחק נוסף ✓")) { ADM.editGame = null; await refresh(); location.hash = "#admin"; viewAdmin(); }
+}
+async function admToggleGame(id, on) {
+  if (!on && !confirm("להסתיר את המשחק? הוא ייעלם מהאתר (התוצאות נשמרות).")) return;
+  if (await admRpc("admin_set_game_active", { p_game: id, p_active: on }, on ? "המשחק מוצג" : "המשחק הוסתר")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
 }
 
 /* ---------- first visit after update: choose games ---------- */
@@ -347,7 +466,7 @@ function viewToday() {
     <div class="grow"><h3>${isToday ? (done === mine.length && mine.length ? "סיימת את כל המשחקים שלך 🎉" : "המשחקים שלך היום") : "המשחקים שלך ב" + niceDate(d)}</h3>
     <div class="chips">${mine.map(g => `<button class="gchip ${doneIds.has(g.id) ? "done" : ""}" style="--c:${gameColor(g)}" onclick="${doneIds.has(g.id) ? "" : `openSubmit('${g.id}','${d}')`}">${esc(g.emoji)} ${esc(g.name)}${doneIds.has(g.id) ? " ✓" : ""}</button>`).join("") || `<a href="#me" class="muted small">בחר משחקים ב"אני"</a>`}</div></div></div>`;
 
-  if (state.status?.is_admin && state.pendingCount) h += `<a class="card row adm-alert" href="#me"><span style="font-size:24px">🛡️</span><div class="grow"><b>${state.pendingCount} משתמשים מחכים לאישור שלך</b><div class="muted small">לחץ כדי לאשר</div></div><span>←</span></a>`;
+  if (state.status?.is_admin && state.pendingCount) h += `<a class="card row adm-alert" href="#admin"><span style="font-size:24px">🛡️</span><div class="grow"><b>${state.pendingCount} משתמשים מחכים לאישור שלך</b><div class="muted small">לחץ כדי לאשר</div></div><span>←</span></a>`;
   // who hasn't played (today) / who skipped (past)
   const pending = state.players.filter(p => p.approved_at || p.is_admin).map(p => {
     const req = myGames(p.id, d).filter(g => !dayRes.some(r => r.player_id === p.id && r.game_id === g.id));
@@ -556,7 +675,7 @@ function viewMe() {
   <div class="card"><h3>התוצאות שלי (${mine.length})</h3><div class="list">${mine.slice(0, 60).map(r => `<div class="li"><span class="av">${esc(state.gmap[r.game_id]?.emoji)}</span><span class="name">${esc(state.gmap[r.game_id]?.name)} <span class="muted small">${shortDate(r.play_date)}</span></span><span class="grow"></span><span class="score">${fmtScore(state.gmap[r.game_id], r.score)}</span><button class="btn small danger" data-del="${r.id}">מחק</button></div>`).join("") || `<div class="empty">אין עדיין</div>`}</div></div>
   <div id="adm"></div>
   <button class="btn ghost block" id="out">התנתק מהמכשיר</button>`;
-  if (state.status?.is_admin) loadAdmin().then(l => { if (l && $("#adm")) $("#adm").innerHTML = adminSection(l); });
+  if (state.status?.is_admin) $("#adm").innerHTML = `<a class="btn block big" href="#admin" style="margin-bottom:12px">🛡️ מסך ניהול</a>`;
   bindPicker($("#gpk"));
   $("#avs").onclick = e => { const b = e.target.closest("button"); if (!b) return; av = b.dataset.a; $$("#avs button").forEach(x => x.classList.toggle("on", x === b)); };
   $("#saveg").onclick = async () => {
