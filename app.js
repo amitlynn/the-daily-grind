@@ -50,7 +50,7 @@ function toast(msg, err) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : "");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2800);
 }
-const ERRORS = { NAME_TAKEN: "השם הזה כבר תפוס", NAME_LENGTH: "שם צריך להיות 2–20 תווים", BAD_CODE: "קוד לא נכון", AUTH: "בעיה בהתחברות – נסה שוב", NO_PROOF: "חייב צילום מסך", BAD_DATE: "אפשר להוסיף רק עד 3 ימים אחורה", SCORE_RANGE: "הניקוד מחוץ לטווח", NO_GAME: "משחק לא קיים", NO_PCT: "חייב להכניס אחוזון מהמשחק", NOT_REGISTERED: "אתה לא רשום למשחק הזה. אפשר להירשם ב\"אני\"", PCT_RANGE: "אחוזון בין 0 ל-100" };
+const ERRORS = { NAME_TAKEN: "השם הזה כבר תפוס", NAME_LENGTH: "שם צריך להיות 2–20 תווים", BAD_CODE: "קוד לא נכון", AUTH: "בעיה בהתחברות – נסה שוב", NO_PROOF: "חייב צילום מסך", BAD_DATE: "אפשר להוסיף רק עד 3 ימים אחורה", SCORE_RANGE: "הניקוד מחוץ לטווח", NO_GAME: "משחק לא קיים", NO_PCT: "חייב להכניס אחוזון מהמשחק", REAL_NAME: "שם פרטי צריך להיות 2–30 תווים", NOT_APPROVED: "המשתמש שלך עוד לא אושר", NOT_ADMIN: "רק מנהל", NOT_REGISTERED: "אתה לא רשום למשחק הזה. אפשר להירשם ב\"אני\"", PCT_RANGE: "אחוזון בין 0 ל-100" };
 const errMsg = e => { const m = e?.message || String(e); for (const k in ERRORS) if (m.includes(k)) return ERRORS[k]; return "שגיאה: " + m; };
 const P = id => state.pmap[id] || { name: "?", avatar: "❔" };
 const who = id => `<span class="av">${esc(P(id).avatar)}</span><span class="name">${esc(P(id).name)}</span>`;
@@ -79,7 +79,7 @@ async function fetchAll(table, cols, order) {
 async function loadAll() {
   const [g, p, res] = await Promise.all([
     sb.from("games").select("*").eq("active", true).order("sort_order"),
-    sb.from("players").select("id,name,avatar,created_at,games_confirmed_at").order("created_at"),
+    sb.from("players").select("id,name,avatar,created_at,games_confirmed_at,approved_at,is_admin").order("created_at"),
     fetchAll("results", "id,player_id,game_id,play_date,score,top_pct,proof_url,created_at", "play_date")
   ]);
   if (g.error) throw g.error; if (p.error) throw p.error;
@@ -101,6 +101,15 @@ async function loadAll() {
     ]);
     playerGames = pg; reactions = rx; state.comments = cm;
   }
+  // penalties/points pool only for approved players, and only from the day after approval
+  const ilDate = ts => new Intl.DateTimeFormat("en-CA", { timeZone: C.TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ts)).filter(x => x.type !== "literal").map(x => x.value).join("-");
+  const apr = {}; p.data.forEach(x => { if (x.is_admin) apr[x.id] = "0000-00-00"; else if (x.approved_at) apr[x.id] = S.addDays(ilDate(x.approved_at), 1); });
+  playerGames = playerGames.filter(pg => apr[pg.player_id]).map(pg => ({ ...pg, since: pg.since > apr[pg.player_id] ? pg.since : apr[pg.player_id] }));
+  if (state.me && state.me.id) {
+    const st = await sb.rpc("my_status", { p_id: state.me.id, p_secret: state.me.secret });
+    state.status = st.error ? null : st.data;
+    if (state.status?.is_admin) { const l = await loadAdmin(); state.pendingCount = l ? l.filter(x => !x.approved && !x.rejected && x.real_name).length : 0; }
+  }
   state.games = games; state.players = p.data; state.results = res; state.playerGames = playerGames; state.reactions = reactions;
   state.gmap = Object.fromEntries(games.map(x => [x.id, x]));
   state.pmap = Object.fromEntries(p.data.map(x => [x.id, x]));
@@ -116,6 +125,8 @@ const routes = { today: viewToday, tables: viewTables, wrapped: viewWrapped, rec
 function render() {
   if (!state.loaded) return;
   if (!state.me) { $("#nav").classList.add("hidden"); $("#fab").classList.add("hidden"); $("#me-chip").innerHTML = ""; setTimeout(maybeInstall, 400); return viewWelcome(); }
+  const st = state.status || {};
+  if (!st.is_admin && (!st.real_name || !st.approved)) { $("#nav").classList.add("hidden"); $("#fab").classList.add("hidden"); $("#me-chip").innerHTML = `${esc(state.me.avatar)} ${esc(state.me.name)}`; return !st.real_name ? viewRealName() : viewPending(st.rejected); }
   if (!state.pmap[state.me.id].games_confirmed_at) { $("#nav").classList.add("hidden"); $("#fab").classList.add("hidden"); return viewChooseGames(); }
   $("#nav").classList.remove("hidden"); $("#fab").classList.remove("hidden");
   $("#me-chip").innerHTML = `<a href="#player/${state.me.id}">${esc(state.me.avatar)} ${esc(state.me.name)}</a>`;
@@ -144,6 +155,8 @@ function viewWelcome() {
   <div class="card">
     <label>איך קוראים לך?</label>
     <input id="nm" maxlength="20" placeholder="השם שיופיע לכולם" autocomplete="off">
+    <label>שם פרטי אמיתי <span class="muted">(רק המנהל רואה אותו)</span></label>
+    <input id="rn" maxlength="30" placeholder="למשל: רועי" autocomplete="given-name">
     <label>אווטאר</label>
     <div class="avatars" id="avs">${AVATARS.map(a => `<button data-a="${a}" class="${a === av ? "on" : ""}">${a}</button>`).join("")}</div>
     <label>אילו משחקים אתה משחק? <span class="muted">(משחק ברשימה שלא העלית = נספר כתוצאה הכי גרועה)</span></label>
@@ -164,7 +177,8 @@ function viewWelcome() {
     const gl = pickerValue($("#gpk")); if (!gl.length) return toast("בחר לפחות משחק אחד", 1);
     if (preview()) return;
     $("#go").disabled = true;
-    const { data, error } = await sb.rpc("register_player", { p_name: name, p_avatar: av });
+    const real = $("#rn").value.trim(); if (real.length < 2) return toast("צריך שם פרטי אמיתי", 1);
+    const { data, error } = await sb.rpc("register_player", { p_name: name, p_avatar: av, p_real_name: real });
     if (error) { $("#go").disabled = false; return toast(errMsg(error), 1); }
     await sb.rpc("set_my_games", { p_id: data.id, p_secret: data.secret, p_games: gl });
     saveMe(data); await refresh(); location.hash = "#today"; toast("ברוך הבא, " + data.name + "!");
@@ -174,6 +188,55 @@ function viewWelcome() {
     if (error) return toast(errMsg(error), 1);
     saveMe(data); await refresh(); location.hash = "#today"; toast("התחברת בתור " + data.name);
   };
+}
+
+/* ---------- real name + approval ---------- */
+function viewRealName() {
+  $("#app").innerHTML = `<div class="hero"><img class="logo-big" src="icons/logo.svg" alt=""><h1>רגע לפני שממשיכים</h1>
+    <p class="muted">מעכשיו כל משתמש צריך שם פרטי אמיתי ואישור של המנהל.</p></div>
+    <div class="card"><label class="top0">שם המשתמש שלך</label><input value="${esc(state.me.name)}" disabled>
+      <label>שם פרטי אמיתי <span class="muted">(רק המנהל רואה אותו)</span></label>
+      <input id="rn" maxlength="30" placeholder="למשל: רועי" autocomplete="given-name">
+      <div style="height:14px"></div><button class="btn block big" id="rnsave">שלח לאישור</button></div>`;
+  $("#rnsave").onclick = async () => {
+    const v = $("#rn").value.trim(); if (v.length < 2) return toast("צריך שם פרטי אמיתי", 1);
+    $("#rnsave").disabled = true;
+    const { error } = await sb.rpc("set_real_name", { p_id: state.me.id, p_secret: state.me.secret, p_real_name: v });
+    if (error) { $("#rnsave").disabled = false; return toast(errMsg(error), 1); }
+    await refresh();
+  };
+}
+function viewPending(rejected) {
+  $("#app").innerHTML = `<div class="hero"><img class="logo-big" src="icons/logo.svg" alt="">
+    <h1>${rejected ? "הבקשה לא אושרה" : "מחכים לאישור ⏳"}</h1>
+    <p class="muted">${rejected ? "המנהל לא אישר את המשתמש. אם זו טעות – דבר עם עמית." : "שלחנו את הבקשה שלך למנהל (עמית). ברגע שהוא יאשר – תוכל להשתמש באפליקציה."}</p></div>
+    <div class="card center"><p class="top0">כל התוצאות הקודמות שלך שמורות 👍</p>
+    <button class="btn block" onclick="refresh()">🔄 בדוק שוב</button>
+    ${rejected ? `<button class="btn ghost block" style="margin-top:8px" onclick="state.status.real_name=null;render()">עדכן שם פרטי ושלח שוב</button>` : ""}</div>`;
+}
+let adminCache = null;
+async function loadAdmin() {
+  const { data, error } = await sb.rpc("admin_players", { p_id: state.me.id, p_secret: state.me.secret });
+  if (error) { toast(errMsg(error), 1); return null; }
+  adminCache = data; return data;
+}
+async function setApproval(id, ok) {
+  if (!ok && !confirm("לדחות את המשתמש? הוא לא יוכל להשתמש באפליקציה.")) return;
+  const { error } = await sb.rpc("admin_set_approval", { p_id: state.me.id, p_secret: state.me.secret, p_target: id, p_approve: ok });
+  if (error) return toast(errMsg(error), 1);
+  toast(ok ? "אושר ✓" : "נדחה"); await refresh();
+}
+function adminSection(list) {
+  const pend = list.filter(x => !x.approved && !x.rejected && x.real_name);
+  const noName = list.filter(x => !x.approved && !x.real_name);
+  const ok = list.filter(x => x.approved), rej = list.filter(x => x.rejected);
+  const row = (x, btns) => `<div class="li adm"><span class="av">${esc(x.avatar)}</span><div class="grow"><b>${esc(x.name)}</b><div class="muted small">${x.real_name ? esc(x.real_name) : "עוד לא מילא שם פרטי"}</div></div>${btns}</div>`;
+  return `<div class="card admin"><h3>🛡️ ניהול משתמשים</h3>
+    <h4>ממתינים לאישור (${pend.length})</h4><div class="list">${pend.map(x => row(x, `<button class="btn small" onclick="setApproval('${x.id}',true)">אשר</button><button class="btn small danger" onclick="setApproval('${x.id}',false)">דחה</button>`)).join("") || `<div class="empty">אין ממתינים</div>`}</div>
+    ${noName.length ? `<h4>עוד לא מילאו שם (${noName.length})</h4><div class="list">${noName.map(x => row(x, "")).join("")}</div>` : ""}
+    <h4>מאושרים (${ok.length})</h4><div class="list">${ok.map(x => row(x, x.is_admin ? `<span class="tag">מנהל</span>` : `<button class="btn small ghost" onclick="setApproval('${x.id}',false)">בטל</button>`)).join("")}</div>
+    ${rej.length ? `<h4>נדחו (${rej.length})</h4><div class="list">${rej.map(x => row(x, `<button class="btn small" onclick="setApproval('${x.id}',true)">אשר</button>`)).join("")}</div>` : ""}
+  </div>`;
 }
 
 /* ---------- first visit after update: choose games ---------- */
@@ -203,7 +266,7 @@ function viewChooseGames() {
 }
 
 /* ---------- what's new (once per version per device) ---------- */
-const VERSION = "1.2-points"; // change to show the popup again to everyone
+const VERSION = "1.2-approval"; // change to show the popup again to everyone
 function whatsNew() {
   if (maybeInstall()) return;
   try { if (localStorage.getItem("dg_seen") === VERSION) return; } catch { return; }
@@ -211,6 +274,7 @@ function whatsNew() {
   const items = [
     ["🏆", "שם חדש: The Daily Grind", "עיצוב חדש לגמרי, עם מצב בהיר וכהה (☀️/🌙 למעלה)"],
     ["🏛️", "משחקים חדשים", "Eraly ו-Wordle נוספו לליגה"],
+    ["🛡️", "אישור משתמשים", "כל משתמש ממלא שם פרטי אמיתי ומחכה לאישור של עמית"],
     ["🎮", "המשחקים שלי", "כל אחד נרשם למשחקים שלו ומעלה רק אותם. משחק שלא הועלה = נספר כתוצאה הכי גרועה 😈 עזיבת משחק – רק אחרי שבוע"],
     ["🏆", "דירוג נקודות כללי", "נקודה על כל שחקן שעקפת בכל משחק (רעיון של רועי). לחצו על i להסבר"],
     ["📊", "טבלאות חדשות", "טבלה לכל משחק לפי ממוצע נקודות, וטבלת נפח של מי משחק הכי הרבה"],
@@ -283,8 +347,9 @@ function viewToday() {
     <div class="grow"><h3>${isToday ? (done === mine.length && mine.length ? "סיימת את כל המשחקים שלך 🎉" : "המשחקים שלך היום") : "המשחקים שלך ב" + niceDate(d)}</h3>
     <div class="chips">${mine.map(g => `<button class="gchip ${doneIds.has(g.id) ? "done" : ""}" style="--c:${gameColor(g)}" onclick="${doneIds.has(g.id) ? "" : `openSubmit('${g.id}','${d}')`}">${esc(g.emoji)} ${esc(g.name)}${doneIds.has(g.id) ? " ✓" : ""}</button>`).join("") || `<a href="#me" class="muted small">בחר משחקים ב"אני"</a>`}</div></div></div>`;
 
+  if (state.status?.is_admin && state.pendingCount) h += `<a class="card row adm-alert" href="#me"><span style="font-size:24px">🛡️</span><div class="grow"><b>${state.pendingCount} משתמשים מחכים לאישור שלך</b><div class="muted small">לחץ כדי לאשר</div></div><span>←</span></a>`;
   // who hasn't played (today) / who skipped (past)
-  const pending = state.players.map(p => {
+  const pending = state.players.filter(p => p.approved_at || p.is_admin).map(p => {
     const req = myGames(p.id, d).filter(g => !dayRes.some(r => r.player_id === p.id && r.game_id === g.id));
     return { p, req };
   }).filter(x => x.req.length);
@@ -489,7 +554,9 @@ function viewMe() {
   <div class="card"><h3>🔑 קוד העברה</h3><p class="muted small top0">להתחברות ממכשיר אחר. אל תשתף אותו.</p>
     <div class="code hidden" id="cd">${esc(me.secret)}</div><div class="row"><button class="btn sec grow" id="show">הצג</button><button class="btn sec grow" id="copy">העתק</button></div></div>
   <div class="card"><h3>התוצאות שלי (${mine.length})</h3><div class="list">${mine.slice(0, 60).map(r => `<div class="li"><span class="av">${esc(state.gmap[r.game_id]?.emoji)}</span><span class="name">${esc(state.gmap[r.game_id]?.name)} <span class="muted small">${shortDate(r.play_date)}</span></span><span class="grow"></span><span class="score">${fmtScore(state.gmap[r.game_id], r.score)}</span><button class="btn small danger" data-del="${r.id}">מחק</button></div>`).join("") || `<div class="empty">אין עדיין</div>`}</div></div>
+  <div id="adm"></div>
   <button class="btn ghost block" id="out">התנתק מהמכשיר</button>`;
+  if (state.status?.is_admin) loadAdmin().then(l => { if (l && $("#adm")) $("#adm").innerHTML = adminSection(l); });
   bindPicker($("#gpk"));
   $("#avs").onclick = e => { const b = e.target.closest("button"); if (!b) return; av = b.dataset.a; $$("#avs button").forEach(x => x.classList.toggle("on", x === b)); };
   $("#saveg").onclick = async () => {

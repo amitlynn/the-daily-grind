@@ -215,3 +215,7 @@ img.logo-big{display:block;width:88px;height:88px;border-radius:26px;margin:0 au
 
 .leaving{margin-top:10px;font-size:13px;background:#ffcf4a1a;border:1px solid #ffcf4a55;border-radius:12px;padding:8px 10px;line-height:1.6}
 a.tag{text-decoration:underline}
+
+.admin h4{margin:14px 0 6px;font-size:13px;color:var(--mute)}
+.li.adm{cursor:default;gap:6px}
+.adm-alert{gap:12px;border-color:var(--gold);background:linear-gradient(135deg,#ffcf4a22,var(--card))}
