@@ -3,36 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>The Daily Grind</title>
-<meta name="description" content="The Daily Grind – ליגה בין חברים במשחקים היומיים">
+<title>The Daily Grind – בשיפוצים</title>
 <meta name="theme-color" content="#0b0d1a">
-<link rel="manifest" href="manifest.webmanifest">
+<meta http-equiv="refresh" content="120">
 <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta property="og:title" content="The Daily Grind 🏆">
-<meta property="og:description" content="בוא תתחרה איתנו במשחקים היומיים">
-<meta property="og:image" content="icons/icon-512.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="manifest" href="manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:Rubik,system-ui,sans-serif;color:#f1f2ff;padding:24px;text-align:center;
+background:radial-gradient(900px 500px at 80% -10%,#2a1f6b,transparent),radial-gradient(700px 400px at -10% 110%,#0e5a4a88,transparent),#0b0d1a}
+img{display:block;margin:0 auto;width:100px;height:100px;border-radius:28px;box-shadow:0 14px 50px #7c5cff77;animation:b 2.4s ease-in-out infinite}
+@keyframes b{50%{transform:translateY(-8px) rotate(-3deg)}}
+h1{font-size:28px;margin:22px 0 8px;font-weight:900}
+p{color:#9aa1c7;line-height:1.7;margin:0 auto;max-width:340px}
+.tag{display:inline-block;margin-top:18px;font-size:13px;font-weight:700;padding:6px 14px;border-radius:999px;background:#ffcf4a22;color:#ffcf4a}
+.bar{width:220px;height:6px;border-radius:4px;background:#1b2044;margin:22px auto 0;overflow:hidden}
+.bar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,#7c5cff,#2ee6b0);animation:l 1.6s ease-in-out infinite}
+@keyframes l{0%{transform:translateX(250%)}100%{transform:translateX(-150%)}}
+</style>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#today"><img class="logo" src="icons/logo.svg" alt=""><span dir="ltr">The Daily Grind</span></a>
-  <div class="row"><button id="theme" class="themebtn" onclick="toggleTheme()" aria-label="מצב תאורה">☀️</button><div id="me-chip" class="me-chip"></div></div>
-</header>
-<main id="app">
-  <div class="skel"><div></div><div></div><div></div><div></div></div>
-</main>
-<button id="fab" class="fab hidden" aria-label="הוסף תוצאה"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-<nav id="nav" class="nav hidden"></nav>
-<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
-<div id="toast" class="toast hidden"></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=12"></script>
-<script src="stats.js?v=12"></script>
-<script src="parse.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<div>
+  <img src="icons/logo.svg" alt="">
+  <div class="tag">🛠️ בשיפוצים</div>
+  <h1 dir="ltr">The Daily Grind</h1>
+  <p>אנחנו מוסיפים עכשיו דברים חדשים.<br>האתר יחזור בקרוב – כל התוצאות שלכם שמורות.<br>בינתיים אפשר לשחק במשחקים ולשמור צילומי מסך 📸</p>
+  <div class="bar"><i></i></div>
+</div>
 </body>
 </html>
