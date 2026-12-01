@@ -161,8 +161,8 @@ function viewWelcome() {
   <p class="muted">משחקים את המשחקים היומיים, מעלים תוצאה, ומתחרים בחברים.</p></div>
   <div class="steps"><div><b>1</b>בוחרים שם ומשחקים</div><div><b>2</b>כל יום מעלים תוצאה + צילום</div><div><b>3</b>טבלאות, סטריקים ושיאים</div></div>
   <div class="card">
-    <label>איך קוראים לך?</label>
-    <input id="nm" maxlength="20" placeholder="השם שיופיע לכולם" autocomplete="off">
+    <label>שם משתמש <span class="muted">(מה שכולם רואים – אפשר כינוי)</span></label>
+    <input id="nm" maxlength="20" placeholder="למשל: Victoroy" autocomplete="off">
     <label>שם פרטי אמיתי <span class="muted">(רק המנהל רואה אותו)</span></label>
     <input id="rn" maxlength="30" placeholder="למשל: רועי" autocomplete="given-name">
     <label>אווטאר</label>
@@ -202,13 +202,19 @@ function viewWelcome() {
 function viewRealName() {
   $("#app").innerHTML = `<div class="hero"><img class="logo-big" src="icons/logo.svg" alt=""><h1>רגע לפני שממשיכים</h1>
     <p class="muted">מעכשיו כל משתמש צריך שם פרטי אמיתי ואישור של המנהל.</p></div>
-    <div class="card"><label class="top0">שם המשתמש שלך</label><input value="${esc(state.me.name)}" disabled>
+    <div class="card"><label class="top0">שם משתמש <span class="muted">(מה שכולם רואים – אפשר כינוי)</span></label><input id="un" value="${esc(state.me.name)}" maxlength="20" autocomplete="off">
       <label>שם פרטי אמיתי <span class="muted">(רק המנהל רואה אותו)</span></label>
       <input id="rn" maxlength="30" placeholder="למשל: רועי" autocomplete="given-name">
       <div style="height:14px"></div><button class="btn block big" id="rnsave">שלח לאישור</button></div>`;
   $("#rnsave").onclick = async () => {
     const v = $("#rn").value.trim(); if (v.length < 2) return toast("צריך שם פרטי אמיתי", 1);
+    const un = $("#un").value.trim(); if (un.length < 2) return toast("שם משתמש צריך להיות לפחות 2 תווים", 1);
     $("#rnsave").disabled = true;
+    if (un !== state.me.name) {
+      const u = await sb.rpc("update_profile", { p_id: state.me.id, p_secret: state.me.secret, p_name: un, p_avatar: state.me.avatar });
+      if (u.error) { $("#rnsave").disabled = false; return toast(errMsg(u.error), 1); }
+      saveMe(u.data);
+    }
     const { error } = await sb.rpc("set_real_name", { p_id: state.me.id, p_secret: state.me.secret, p_real_name: v });
     if (error) { $("#rnsave").disabled = false; return toast(errMsg(error), 1); }
     await refresh();
