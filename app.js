@@ -50,11 +50,15 @@ function toast(msg, err) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : "");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2800);
 }
-const ERRORS = { NAME_TAKEN: "השם הזה כבר תפוס", NAME_LENGTH: "שם צריך להיות 2–20 תווים", BAD_CODE: "קוד לא נכון", AUTH: "בעיה בהתחברות – נסה שוב", NO_PROOF: "חייב צילום מסך", BAD_DATE: "אפשר להוסיף רק עד 3 ימים אחורה", SCORE_RANGE: "הניקוד מחוץ לטווח", NO_GAME: "משחק לא קיים", NO_PCT: "חייב להכניס אחוזון מהמשחק", PCT_RANGE: "אחוזון בין 0 ל-100" };
+const ERRORS = { NAME_TAKEN: "השם הזה כבר תפוס", NAME_LENGTH: "שם צריך להיות 2–20 תווים", BAD_CODE: "קוד לא נכון", AUTH: "בעיה בהתחברות – נסה שוב", NO_PROOF: "חייב צילום מסך", BAD_DATE: "אפשר להוסיף רק עד 3 ימים אחורה", SCORE_RANGE: "הניקוד מחוץ לטווח", NO_GAME: "משחק לא קיים", NO_PCT: "חייב להכניס אחוזון מהמשחק", NOT_REGISTERED: "אתה לא רשום למשחק הזה. אפשר להירשם ב\"אני\"", PCT_RANGE: "אחוזון בין 0 ל-100" };
 const errMsg = e => { const m = e?.message || String(e); for (const k in ERRORS) if (m.includes(k)) return ERRORS[k]; return "שגיאה: " + m; };
 const P = id => state.pmap[id] || { name: "?", avatar: "❔" };
 const who = id => `<span class="av">${esc(P(id).avatar)}</span><span class="name">${esc(P(id).name)}</span>`;
 // current list: for today and later, every open row counts (even if penalties start tomorrow)
+// may this player submit this game for this date? (registered; joined today counts)
+const canSubmit = (gid, d, pid = state.me?.id) => state.playerGames.some(pg => pg.player_id === pid && pg.game_id === gid && pg.since <= S.addDays(d, 1) && (!pg.until || pg.until >= d));
+const openGames = (pid = state.me?.id) => new Set(state.playerGames.filter(pg => pg.player_id === pid && !pg.until).map(pg => pg.game_id));
+const leavingGames = (pid = state.me?.id) => state.playerGames.filter(pg => pg.player_id === pid && pg.until && pg.until >= today());
 const myGames = (pid = state.me?.id, d = today()) => state.games.filter(g => state.playerGames.some(pg => pg.player_id === pid && pg.game_id === g.id && (pg.since <= d || d >= today()) && (!pg.until || d <= pg.until)));
 function preview() { if (C.PREVIEW) { toast("זו תצוגה מקדימה – שום דבר לא נשמר", 1); return true; } return false; }
 
@@ -182,7 +186,7 @@ function viewChooseGames() {
   <div class="hero"><div class="logo-big">🎮</div><h1>היי ${esc(me.name)}!</h1>
   <p class="muted">האתר התחדש 🎉 קודם כל – אילו משחקים אתה משחק?</p></div>
   <div class="card">
-    <p class="small top0">• משחק שבחרת ולא העלית לו תוצאה עד סוף היום = נספר כתוצאה הכי גרועה.<br>• משחק שלא בחרת לא נספר לך בכלל.<br>• העונש מתחיל רק ממחר. אפשר לשנות בכל רגע ב"אני".</p>
+    <p class="small top0">• אפשר להעלות תוצאות <b>רק</b> למשחקים שבחרת.<br>• משחק שבחרת ולא העלית לו תוצאה עד סוף היום = נספר כתוצאה הכי גרועה.<br>• אחרי הבחירה הזו, עזיבה של משחק נכנסת לתוקף רק אחרי שבוע – אז תבחר בחוכמה 😉</p>
     <div id="gpk">${gamePicker(sel)}</div>
     <div style="height:14px"></div>
     <button class="btn block big" id="cg">שמור והמשך</button>
@@ -207,7 +211,7 @@ function whatsNew() {
   const items = [
     ["🏆", "שם חדש: The Daily Grind", "עיצוב חדש לגמרי, עם מצב בהיר וכהה (☀️/🌙 למעלה)"],
     ["🏛️", "משחקים חדשים", "Eraly ו-Wordle נוספו לליגה"],
-    ["🎮", "המשחקים שלי", "כל אחד בוחר מה הוא משחק. משחק מהרשימה שלא הועלה = נספר כתוצאה הכי גרועה 😈"],
+    ["🎮", "המשחקים שלי", "כל אחד נרשם למשחקים שלו ומעלה רק אותם. משחק שלא הועלה = נספר כתוצאה הכי גרועה 😈 עזיבת משחק – רק אחרי שבוע"],
     ["🏆", "דירוג נקודות כללי", "נקודה על כל שחקן שעקפת בכל משחק (רעיון של רועי). לחצו על i להסבר"],
     ["📊", "טבלאות חדשות", "טבלה לכל משחק לפי ממוצע נקודות, וטבלת נפח של מי משחק הכי הרבה"],
     ["📋", "הדבקת טקסט שיתוף", "מעתיקים את התוצאה מהמשחק – והניקוד מתמלא לבד"],
@@ -304,7 +308,7 @@ function viewToday() {
     h += `<div class="card game" style="--c:${gameColor(g)}"><div class="game-head"><div class="gi">${esc(g.emoji)}</div>
       <div class="grow"><h3>${esc(g.name)}</h3><div class="muted small">${list.length}${dp[g.id].pool > list.length ? ` מתוך ${dp[g.id].pool}` : ""} שיחקו · ${g.higher_better ? "גבוה = טוב" : "נמוך = טוב"}</div></div>
       <a class="btn small ghost" href="${esc(g.url)}" target="_blank" rel="noopener">שחק ↗</a>
-      ${d >= S.addDays(t, -3) ? `<button class="btn small ${mineR ? "sec" : ""}" onclick="openSubmit('${g.id}','${d}')">${mineR ? "ערוך" : "＋ הוסף"}</button>` : ""}</div>`;
+      ${d >= S.addDays(t, -3) ? (canSubmit(g.id, d) ? `<button class="btn small ${mineR ? "sec" : ""}" onclick="openSubmit('${g.id}','${d}')">${mineR ? "ערוך" : "＋ הוסף"}</button>` : `<a class="tag" href="#me">לא רשום</a>`) : ""}</div>`;
     h += list.length || miss.length ? `<div class="list">${list.map(r => resultRow(r, g)).join("")}${miss.map(r => resultRow(r, g)).join("")}</div>` : `<div class="empty">עוד אף אחד</div>`;
     h += `</div>`;
   }
@@ -471,10 +475,12 @@ function viewPlayer(id) {
 function viewMe() {
   const me = state.me; let av = me.avatar;
   const mine = state.results.filter(r => r.player_id === me.id).sort((a, b) => b.play_date.localeCompare(a.play_date));
-  const sel = new Set(myGames(me.id).map(g => g.id));
+  const sel = openGames(me.id);
+  const leaving = leavingGames(me.id);
   $("#app").innerHTML = `<h2>הפרופיל שלי</h2>
-  <div class="card"><h3>🎮 המשחקים שלי</h3><p class="muted small top0">משחק ברשימה שלא העלית עד סוף היום = נספר כתוצאה הכי גרועה. על משחק שהוספת, העונש מתחיל ממחר.</p>
-    <div id="gpk">${gamePicker(sel)}</div><div style="height:10px"></div><button class="btn block" id="saveg">שמור משחקים</button></div>
+  <div class="card"><h3>🎮 המשחקים שלי</h3><p class="muted small top0">• אפשר להעלות תוצאות רק למשחקים שאתה רשום אליהם.<br>• משחק ברשימה שלא העלית עד סוף היום = נספר כתוצאה הכי גרועה.<br>• <b>הצטרפות</b> – מיד. <b>עזיבה</b> – נכנסת לתוקף רק אחרי שבוע (עד אז המשחק עדיין נספר לך).</p>
+    <div id="gpk">${gamePicker(sel)}</div>
+    ${leaving.length ? `<div class="leaving">${leaving.map(pg => `<div>⏳ ${esc(state.gmap[pg.game_id]?.emoji)} ${esc(state.gmap[pg.game_id]?.name)} – עדיין נספר עד ${shortDate(pg.until)}. סמן אותו שוב כדי לבטל את העזיבה.</div>`).join("")}</div>` : ""}<div style="height:10px"></div><button class="btn block" id="saveg">שמור משחקים</button></div>
   <div class="card"><label class="top0">שם</label><input id="nm" value="${esc(me.name)}" maxlength="20">
     <label>אווטאר</label><div class="avatars" id="avs">${AVATARS.map(a => `<button data-a="${a}" class="${a === av ? "on" : ""}">${a}</button>`).join("")}</div>
     <div style="height:10px"></div><button class="btn sec block" id="save">שמור פרופיל</button></div>
@@ -488,6 +494,8 @@ function viewMe() {
   $("#avs").onclick = e => { const b = e.target.closest("button"); if (!b) return; av = b.dataset.a; $$("#avs button").forEach(x => x.classList.toggle("on", x === b)); };
   $("#saveg").onclick = async () => {
     const gl = pickerValue($("#gpk")); if (!gl.length) return toast("בחר לפחות משחק אחד", 1);
+    const removed = [...sel].filter(x => !gl.includes(x));
+    if (removed.length && !confirm(`עזיבה של ${removed.map(x => state.gmap[x]?.name).join(", ")} תיכנס לתוקף רק בעוד שבוע (${shortDate(S.addDays(today(), 7))}). עד אז זה עדיין נספר לך. להמשיך?`)) return;
     if (preview()) return;
     const { error } = await sb.rpc("set_my_games", { p_id: me.id, p_secret: me.secret, p_games: gl });
     if (error) return toast(errMsg(error), 1); await refresh(); toast("נשמר ✓");
@@ -521,12 +529,17 @@ async function compress(file) {
 }
 function openSubmit(gameId, date) {
   const t = today();
-  const mine = myGames();
-  const ordered = [...mine, ...state.games.filter(g => !mine.includes(g))];
-  let g = gameId || (ordered.find(x => !state.results.some(r => r.player_id === state.me.id && r.game_id === x.id && r.play_date === t)) || ordered[0]).id;
   let d = date || t, file = null, pmode = "top", pre = { score: null, top: null };
+  const allowed = () => state.games.filter(x => canSubmit(x.id, d));
+  if (!allowed().length) {
+    $("#sheet").innerHTML = `<div class="sheet-h"><h3>אין לך משחקים</h3><button class="x" onclick="closeModal()">✕</button></div><p>אפשר להעלות תוצאות רק למשחקים שאתה רשום אליהם.</p><a class="btn block" href="#me" onclick="closeModal()">בחר משחקים</a>`;
+    $("#modal").classList.remove("hidden"); return;
+  }
+  let g = gameId && canSubmit(gameId, d) ? gameId : (allowed().find(x => !state.results.some(r => r.player_id === state.me.id && r.game_id === x.id && r.play_date === t)) || allowed()[0]).id;
   const dates = [0, 1, 2, 3].map(i => S.addDays(t, -i));
   const draw = () => {
+    const ordered = allowed();
+    if (!ordered.some(x => x.id === g)) g = (ordered[0] || state.games[0]).id;
     const G = state.gmap[g];
     const ex = state.results.find(r => r.player_id === state.me.id && r.game_id === g && r.play_date === d);
     const scoreVal = pre.score ?? (ex ? +ex.score : "");
@@ -547,7 +560,8 @@ function openSubmit(gameId, date) {
       <label class="drop" for="fl">${file || ex ? `<img id="pv" src="${file ? URL.createObjectURL(file) : esc(ex.proof_url)}">` : "📸 בחר צילום מסך"}</label>
       <input id="fl" type="file" accept="image/*" class="hidden">
       <button class="btn block big" id="send">${ex ? "עדכן תוצאה" : "שלח תוצאה"}</button>
-      <a class="link center" href="${esc(G.url)}" target="_blank" rel="noopener">עוד לא שיחקת? פתח את ${esc(G.name)} ↗</a>`;
+      <a class="link center" href="${esc(G.url)}" target="_blank" rel="noopener">עוד לא שיחקת? פתח את ${esc(G.name)} ↗</a>
+      <p class="muted small center" style="margin:6px 0 0">מוצגים רק משחקים שאתה רשום אליהם · <a href="#me" onclick="closeModal()" style="text-decoration:underline">שינוי</a></p>`;
     $(".gchip.sel")?.scrollIntoView({ inline: "center", block: "nearest" });
     $$("[data-sg]").forEach(b => b.onclick = () => { g = b.dataset.sg; file = null; pre = { score: null, top: null }; draw(); });
     $$("[data-sd]").forEach(b => b.onclick = () => { d = b.dataset.sd; draw(); });

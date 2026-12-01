@@ -212,3 +212,6 @@ img.logo-big{display:block;width:88px;height:88px;border-radius:26px;margin:0 au
 .pts{font-size:12px;font-weight:800;color:var(--acc2);background:#2ee6b01a;border-radius:8px;padding:2px 6px;white-space:nowrap}
 .info-body p{line-height:1.6;margin:0 0 10px}
 .ex{background:var(--bg2);border-radius:12px;padding:10px 12px;margin:0 0 12px;border-right:3px solid var(--acc2)}
+
+.leaving{margin-top:10px;font-size:13px;background:#ffcf4a1a;border:1px solid #ffcf4a55;border-radius:12px;padding:8px 10px;line-height:1.6}
+a.tag{text-decoration:underline}
