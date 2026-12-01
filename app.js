@@ -199,7 +199,7 @@ function viewChooseGames() {
 }
 
 /* ---------- what's new (once per version per device) ---------- */
-const VERSION = "1.2";
+const VERSION = "1.2-points"; // change to show the popup again to everyone
 function whatsNew() {
   if (maybeInstall()) return;
   try { if (localStorage.getItem("dg_seen") === VERSION) return; } catch { return; }
@@ -208,7 +208,8 @@ function whatsNew() {
     ["🏆", "שם חדש: The Daily Grind", "עיצוב חדש לגמרי, עם מצב בהיר וכהה (☀️/🌙 למעלה)"],
     ["🏛️", "משחקים חדשים", "Eraly ו-Wordle נוספו לליגה"],
     ["🎮", "המשחקים שלי", "כל אחד בוחר מה הוא משחק. משחק מהרשימה שלא הועלה = נספר כתוצאה הכי גרועה 😈"],
-    ["📊", "טבלאות חדשות", "טבלה לכל משחק לפי ממוצע נקודות, וטבלה כללית של מי משחק הכי הרבה"],
+    ["🏆", "דירוג נקודות כללי", "נקודה על כל שחקן שעקפת בכל משחק (רעיון של רועי). לחצו על i להסבר"],
+    ["📊", "טבלאות חדשות", "טבלה לכל משחק לפי ממוצע נקודות, וטבלת נפח של מי משחק הכי הרבה"],
     ["📋", "הדבקת טקסט שיתוף", "מעתיקים את התוצאה מהמשחק – והניקוד מתמלא לבד"],
     ["🔥", "ריאקשנים וטראש טוק", "לוחצים על תוצאה של חבר ומגיבים"],
     ["⏳", "מי עוד לא שיחק", "רואים מי חסר היום ושולחים תזכורת לקבוצה"],
@@ -245,7 +246,23 @@ function resultRow(r, g) {
   return `<div class="li ${r.player_id === state.me.id ? "me" : ""}" onclick="openProof('${r.id}')">
     <span class="pos p${r.rank}">${r.rank}</span>${who(r.player_id)}${reactSummary(r.id)}<span class="grow"></span>
     ${r.top_pct != null ? `<span class="tag t">${fmtTop(+r.top_pct)}</span>` : ""}
-    <span class="score">${fmtScore(g, r.score)}</span></div>`;
+    <span class="score">${fmtScore(g, r.score)}</span>${state._dp && state._dp[g.id] && state._dp[g.id].pts[r.player_id] != null ? `<span class="pts" dir="ltr">+${fmtPts(state._dp[g.id].pts[r.player_id])}</span>` : ""}</div>`;
+}
+const fmtPts = p => (Number.isInteger(p) ? String(p) : p.toFixed(1));
+function openPointsInfo() {
+  $("#sheet").innerHTML = `<div class="sheet-h"><h3>🏆 איך מחשבים נקודות?</h3><button class="x" onclick="closeModal()">✕</button></div>
+    <div class="info-body">
+      <p><b>בכל משחק, בכל יום:</b> מקבלים נקודה אחת על כל שחקן שסיימת מעליו.</p>
+      <div class="ex">דוגמה: 8 אנשים משחקים Krillion. סיימת שלישי → עקפת 5 → <b>+5 נקודות</b>.</div>
+      <p><b>מי נחשב במשחק?</b> כל מי ששיחק בו באותו יום, וגם כל מי שהמשחק נמצא ברשימת "המשחקים שלי" שלו.</p>
+      <p><b>לא שיחקת?</b> אתה במקום האחרון, מקבל 0 – וכל מי ששיחק מקבל עליך נקודה.</p>
+      <p><b>תיקו:</b> חצי נקודה על כל שחקן שיש לך איתו אותה תוצאה (למשל שניכם פתרתם Wordle ב-3).</p>
+      <p><b>משחק עם יותר משתתפים שווה יותר נקודות</b> – כי לנצח 8 אנשים קשה יותר מלנצח 2.</p>
+      <p><b>הטבלה הכללית</b> = סכום כל הנקודות מכל המשחקים בתקופה (יום / שבוע / חודש / כל הזמנים). העמודה "ממוצע" = נקודות למשחק.</p>
+      <p class="muted small">ההיום מתעדכן כל הזמן – מי שעוד לא העלה נחשב כרגע אחרון.</p>
+    </div>
+    <button class="btn block" onclick="closeModal()">הבנתי</button>`;
+  $("#modal").classList.remove("hidden");
 }
 function viewToday() {
   const t = today(), d = state.viewDate || t, isToday = d === t;
@@ -273,12 +290,19 @@ function viewToday() {
       ${isToday ? `<button class="btn sec small" style="margin-top:10px" onclick="shareNag()">📣 שלח תזכורת לקבוצה</button>` : `<p class="muted small" style="margin:8px 0 0">משחק ברשימה שלא הועלה נספר כתוצאה הכי גרועה.</p>`}</div>`;
   }
 
+  const dp = S.dayPoints(state.results, state.games, state.playerGames, d, t);
+  const dayTable = S.pointsTable(state.results, state.games, state.playerGames, state.players, { from: d, to: d }, t);
+  if (dayTable.length) {
+    h += `<div class="card"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">🏆 נקודות – ${niceDate(d)}</h3><button class="info" onclick="openPointsInfo()" aria-label="איך מחשבים">i</button></div>
+      <div class="list">${dayTable.map((r, i) => `<a class="li ${r.player_id === state.me.id ? "me" : ""}" href="#player/${r.player_id}"><span class="pos p${i + 1}">${i + 1}</span>${who(r.player_id)}<span class="grow"></span><span class="tag">${r.games} משחקים</span><span class="score">${fmtPts(r.points)}</span></a>`).join("")}</div></div>`;
+  }
   for (const g of state.games) {
     const list = dayRes.filter(r => r.game_id === g.id).sort((a, b) => a.rank - b.rank);
+    state._dp = dp;
     const miss = isToday ? [] : state.missed.filter(r => r.play_date === d && r.game_id === g.id);
     const mineR = list.find(r => r.player_id === state.me.id);
     h += `<div class="card game" style="--c:${gameColor(g)}"><div class="game-head"><div class="gi">${esc(g.emoji)}</div>
-      <div class="grow"><h3>${esc(g.name)}</h3><div class="muted small">${list.length} שיחקו · ${g.higher_better ? "גבוה = טוב" : "נמוך = טוב"}</div></div>
+      <div class="grow"><h3>${esc(g.name)}</h3><div class="muted small">${list.length}${dp[g.id].pool > list.length ? ` מתוך ${dp[g.id].pool}` : ""} שיחקו · ${g.higher_better ? "גבוה = טוב" : "נמוך = טוב"}</div></div>
       <a class="btn small ghost" href="${esc(g.url)}" target="_blank" rel="noopener">שחק ↗</a>
       ${d >= S.addDays(t, -3) ? `<button class="btn small ${mineR ? "sec" : ""}" onclick="openSubmit('${g.id}','${d}')">${mineR ? "ערוך" : "＋ הוסף"}</button>` : ""}</div>`;
     h += list.length || miss.length ? `<div class="list">${list.map(r => resultRow(r, g)).join("")}${miss.map(r => resultRow(r, g)).join("")}</div>` : `<div class="empty">עוד אף אחד</div>`;
@@ -311,11 +335,16 @@ function viewTables() {
   const g = state.gmap[state.tGame];
   let h = `<h2>טבלאות</h2>
   <div class="tabs">${[["day", "יומי"], ["week", "שבועי"], ["month", "חודשי"], ["all", "כל הזמנים"]].map(([k, v]) => `<button class="chip ${state.tPeriod === k ? "on" : ""}" data-p="${k}">${v}</button>`).join("")}</div>
-  <div class="tabs"><button class="chip ${!g ? "on" : ""}" data-g="">📦 כללי (נפח)</button>${state.games.map(x => `<button class="chip ${state.tGame === x.id ? "on" : ""}" data-g="${x.id}">${esc(x.emoji)} ${esc(x.name)}</button>`).join("")}</div>`;
+  <div class="tabs"><button class="chip ${!state.tGame ? "on" : ""}" data-g="">🏆 נקודות</button><button class="chip ${state.tGame === "volume" ? "on" : ""}" data-g="volume">📦 נפח</button>${state.games.map(x => `<button class="chip ${state.tGame === x.id ? "on" : ""}" data-g="${x.id}">${esc(x.emoji)} ${esc(x.name)}</button>`).join("")}</div>`;
   if (state.tPeriod !== "all") h += `<div class="datebar"><button id="rp">→</button><div class="d">${pr.label}</div><button id="rn" ${state.tOffset === 0 ? "disabled" : ""}>←</button></div>`;
-  if (!g) {
+  if (!state.tGame) {
+    const rows = S.pointsTable(state.results, state.games, state.playerGames, state.players, pr, today());
+    h += `<div class="card"><div class="row"><p class="muted small top0 grow" style="margin:0">נקודה על כל שחקן שסיימת מעליו, בכל משחק בכל יום.</p><button class="info" onclick="openPointsInfo()" aria-label="איך מחשבים">i</button></div>`;
+    h += rows.length ? podium(rows.slice(0, 3), r => fmtPts(r.points) + " נק׳") + `<table><tr><th>#</th><th class="r">שחקן</th><th>נקודות</th><th>משחקים</th><th>ממוצע</th><th>🥇</th></tr>${rows.map((r, i) => `<tr><td><span class="pos p${i + 1}">${i + 1}</span></td><td class="r"><a href="#player/${r.player_id}" class="row">${who(r.player_id)}</a></td><td><b>${fmtPts(r.points)}</b></td><td>${r.games}</td><td>${r.perGame.toFixed(1)}</td><td>${r.wins}</td></tr>`).join("")}</table>` : `<div class="empty">אין תוצאות בתקופה הזו</div>`;
+    h += `</div>`;
+  } else if (state.tGame === "volume") {
     const rows = S.volumeTable(state.results, state.missed, state.players, pr, today());
-    h += `<div class="card"><p class="muted small top0">הטבלה הכללית מודדת כמה אתה משחק – לא כמה אתה טוב. מי ששוכח להעלות יורד.</p>`;
+    h += `<div class="card"><p class="muted small top0">טבלת הנפח מודדת כמה אתה משחק – לא כמה אתה טוב.</p>`;
     h += rows.length ? podium(rows.slice(0, 3), r => r.results + " תוצאות") + `<table><tr><th>#</th><th class="r">שחקן</th><th>תוצאות</th><th>ימים</th><th>השתתפות</th><th>🔥</th></tr>${rows.map((r, i) => `<tr><td><span class="pos p${i + 1}">${i + 1}</span></td><td class="r"><a href="#player/${r.player_id}" class="row">${who(r.player_id)}</a></td><td><b>${r.results}</b></td><td>${r.days}</td><td>${r.participation == null ? "—" : `<span class="pbar"><i style="width:${r.participation}%"></i></span>${Math.round(r.participation)}%`}</td><td>${r.streak}</td></tr>`).join("")}</table>` : `<div class="empty">אין תוצאות בתקופה הזו</div>`;
     h += `</div>`;
   } else {
@@ -338,7 +367,7 @@ function podium(rows, val) {
 /* ---------- wrapped ---------- */
 function viewWrapped() {
   const ws = S.addDays(S.weekStart(today()), -7 * state.wOffset);
-  const w = S.wrapped(ws, state.results, state.missed, state.games, state.players, state.reactions);
+  const w = S.wrapped(ws, state.results, state.missed, state.games, state.players, state.reactions, state.playerGames);
   let h = `<div class="datebar"><button id="wp">→</button><div class="d">${state.wOffset === 0 ? "השבוע עד עכשיו" : "סיכום שבוע"} · ${shortDate(w.from)} – ${shortDate(w.to)}</div><button id="wn" ${state.wOffset === 0 ? "disabled" : ""}>←</button></div>`;
   if (w.empty) h += `<div class="card empty">אין תוצאות בשבוע הזה</div>`;
   else {

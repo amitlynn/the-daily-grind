@@ -182,12 +182,14 @@
   }
 
   /* Weekly "Wrapped" for the week starting ws */
-  function wrapped(ws, results, missed, games, players, reactions) {
+  function wrapped(ws, results, missed, games, players, reactions, playerGames) {
     const from = ws, to = addDays(ws, 6);
     const inW = r => inRange(r.play_date, from, to);
     const wr = results.filter(inW);
     const cards = [];
     if (!wr.length) return { from, to, cards, empty: true };
+    const pt = pointsTable(results, games, playerGames || [], players, { from, to }, addDays(to, 1));
+    if (pt[0]) cards.push({ ic: "🏆", title: "אלוף הנקודות", pid: pt[0].player_id, value: (Number.isInteger(pt[0].points) ? pt[0].points : pt[0].points.toFixed(1)) + " נקודות", sub: `${pt[0].games} משחקים` });
     const vol = volumeTable(results, missed, players, { from, to }, to);
     if (vol[0]) cards.push({ ic: "📦", title: "מלך הנפח", pid: vol[0].player_id, value: vol[0].results + " תוצאות", sub: `${vol[0].days} ימים פעילים` });
     for (const g of games) {
@@ -211,6 +213,47 @@
   }
   const fmtNum = (g, v) => (v == null ? "—" : (+v).toFixed(g.decimals || (Math.abs(v) < 20 ? 1 : 0)));
 
-  const api = { annotate, missedEntries, worstScore, requiredOn, gameTable, volumeTable, playerStats, headToHead, records, wrapped, streaks, addDays, diffDays, weekStart, avg, isBetter };
+  /* Points ("how many you beat"): per game per day.
+     Pool = who played + who had the game in their list that day (+ current list for today).
+     Beat someone = 1 point, tie = 0.5. Didn't play = last, 0 points. */
+  function dayPoints(results, games, playerGames, d, todayD) {
+    const out = {}; // game_id -> { pool, pts: {pid: points}, played: [...] }
+    for (const g of games) {
+      const played = results.filter(r => r.game_id === g.id && r.play_date === d);
+      const pool = new Set(played.map(r => r.player_id));
+      for (const pg of playerGames) {
+        if (pg.game_id !== g.id) continue;
+        const open = (!pg.until || d <= pg.until);
+        if (open && (pg.since <= d || (d >= todayD && !pg.until))) pool.add(pg.player_id);
+      }
+      if (!played.length) { out[g.id] = { pool: pool.size, pts: {}, played: 0 }; continue; }
+      const notPlayed = pool.size - played.length;
+      const pts = {};
+      for (const r of played) {
+        let p = notPlayed;
+        for (const o of played) { if (o === r) continue; if (+o.score === +r.score) p += 0.5; else if (isBetter(g, +r.score, +o.score)) p += 1; }
+        pts[r.player_id] = p;
+      }
+      out[g.id] = { pool: pool.size, pts, played: played.length };
+    }
+    return out;
+  }
+  function pointsTable(results, games, playerGames, players, { from, to } = {}, todayD) {
+    const dates = [...new Set(results.map(r => r.play_date))].filter(d => inRange(d, from, to));
+    const by = {};
+    for (const d of dates) {
+      const dp = dayPoints(results, games, playerGames, d, todayD);
+      for (const gid in dp) for (const pid in dp[gid].pts) {
+        const p = (by[pid] ||= { player_id: pid, points: 0, games: 0, wins: 0, days: new Set() });
+        p.points += dp[gid].pts[pid]; p.games++; p.days.add(d);
+        const max = Math.max(...Object.values(dp[gid].pts));
+        if (dp[gid].pool > 1 && dp[gid].pts[pid] === max && max > 0) p.wins++;
+      }
+    }
+    return Object.values(by).map(p => ({ ...p, days: p.days.size, perGame: p.games ? p.points / p.games : 0 }))
+      .sort((a, b) => b.points - a.points || b.perGame - a.perGame);
+  }
+
+  const api = { dayPoints, pointsTable, annotate, missedEntries, worstScore, requiredOn, gameTable, volumeTable, playerStats, headToHead, records, wrapped, streaks, addDays, diffDays, weekStart, avg, isBetter };
   if (typeof module !== "undefined") module.exports = api; else root.Stats = api;
 })(this);
