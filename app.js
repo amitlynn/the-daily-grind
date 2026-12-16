@@ -51,7 +51,7 @@ function toast(msg, err) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast" + (err ? " err" : "");
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2800);
 }
-const ERRORS = { NAME_TAKEN: "השם הזה כבר תפוס", NAME_LENGTH: "שם צריך להיות 2–20 תווים", BAD_CODE: "קוד לא נכון", AUTH: "בעיה בהתחברות – נסה שוב", NO_PROOF: "חייב צילום מסך", BAD_DATE: "אפשר להוסיף רק עד 3 ימים אחורה", SCORE_RANGE: "הניקוד מחוץ לטווח", NO_GAME: "משחק לא קיים", NO_PCT: "חייב להכניס אחוזון מהמשחק", REAL_NAME: "שם פרטי צריך להיות 2–30 תווים", NOT_APPROVED: "המשתמש שלך עוד לא אושר", NOT_ADMIN: "רק מנהל", NOT_REGISTERED: "אתה לא רשום למשחק הזה. אפשר להירשם ב\"אני\"", PCT_RANGE: "אחוזון בין 0 ל-100" };
+const ERRORS = { NAME_TAKEN: "השם הזה כבר תפוס", NAME_LENGTH: "שם צריך להיות 2–20 תווים", BAD_CODE: "קוד לא נכון", AUTH: "בעיה בהתחברות – נסה שוב", NO_PROOF: "חייב צילום מסך", BAD_DATE: "אפשר להוסיף רק עד 3 ימים אחורה", SCORE_RANGE: "הניקוד מחוץ לטווח", NO_GAME: "משחק לא קיים", NO_PCT: "חייב להכניס אחוזון מהמשחק", REAL_NAME: "שם פרטי צריך להיות 2–30 תווים", NOT_APPROVED: "המשתמש שלך עוד לא אושר", NOT_ADMIN: "רק מנהל", NOT_REGISTERED: "אתה לא רשום למשחק הזה. אפשר להירשם ב\"אני\"", PCT_RANGE: "אחוזון בין 0 ל-100", OWN_RESULT: "אי אפשר לערער על תוצאה של עצמך", ALREADY_DISPUTED: "כבר ערערת על התוצאה הזו", NO_RESULT: "התוצאה לא נמצאה" };
 const errMsg = e => { const m = e?.message || String(e); for (const k in ERRORS) if (m.includes(k)) return ERRORS[k]; return "שגיאה: " + m; };
 const P = id => state.pmap[id] || { name: "?", avatar: "❔" };
 const who = id => `<span class="av">${esc(P(id).avatar)}</span><span class="name">${esc(P(id).name)}</span>`;
@@ -95,12 +95,13 @@ async function loadAll() {
     const rr = res.filter(r => r.play_date >= S.addDays(today(), -8));
     rr.slice(-25).forEach((r, i) => { reactions.push({ result_id: r.id, player_id: p.data[i % p.data.length].id, emoji: REACTS[i % REACTS.length] }); });
   } else {
-    const [pg, rx, cm] = await Promise.all([
+    const [pg, rx, cm, dp] = await Promise.all([
       fetchAll("player_games", "player_id,game_id,since,until", "since"),
       fetchAll("reactions", "result_id,player_id,emoji", "result_id"),
-      fetchAll("comments", "id,result_id,player_id,body,created_at", "created_at")
+      fetchAll("comments", "id,result_id,player_id,body,created_at", "created_at"),
+      fetchAll("disputes", "id,result_id,player_id,status,created_at", "created_at")
     ]);
-    playerGames = pg; reactions = rx; state.comments = cm;
+    playerGames = pg; reactions = rx; state.comments = cm; state.disputes = dp;
   }
   // penalties/points pool only for approved players, and only from the day after approval
   const ilDate = ts => new Intl.DateTimeFormat("en-CA", { timeZone: C.TZ, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ts)).filter(x => x.type !== "literal").map(x => x.value).join("-");
@@ -118,6 +119,11 @@ async function loadAll() {
   const reg = new Set(playerGames.map(pg => pg.player_id + "|" + pg.game_id));
   state.allResults = res;
   state.hiddenIds = new Set(res.filter(r => !reg.has(r.player_id + "|" + r.game_id)).map(r => r.id));
+  // disputed result without a screenshot = not counted until the owner adds one
+  const openDisp = new Set((state.disputes || []).filter(x => x.status === "open").map(x => x.result_id));
+  state.disputedIds = openDisp;
+  state.suspendedIds = new Set(res.filter(r => openDisp.has(r.id) && !r.proof_url).map(r => r.id));
+  state.suspendedIds.forEach(id => state.hiddenIds.add(id));
   const counted = res.filter(r => !state.hiddenIds.has(r.id));
   state.games = games; state.players = p.data; state.results = counted; state.playerGames = playerGames; state.reactions = reactions;
   state.gmap = Object.fromEntries(games.map(x => [x.id, x]));
@@ -269,7 +275,7 @@ async function viewAdmin() {
   if (!list) return;
   ADM.games = games || state.games;
   const pend = list.filter(x => !x.approved && !x.rejected && x.real_name).length;
-  const tabs = [["users", `👥 משתמשים${pend ? ` (${pend})` : ""}`], ["results", "📋 תוצאות"], ["comments", "💬 תגובות"], ["games", "🎮 משחקים"]];
+  const tabs = [["users", `👥 משתמשים${pend ? ` (${pend})` : ""}`], ["results", "📋 תוצאות"], ["disputes", `⚖️ ערעורים${(state.disputes || []).some(x => x.status === "open") ? ` (${new Set(state.disputes.filter(x => x.status === "open").map(x => x.result_id)).size})` : ""}`], ["comments", "💬 תגובות"], ["games", "🎮 משחקים"]];
   let h = `<h2>🛡️ מסך ניהול</h2>
   <div class="grid3"><div class="stat"><b>${list.filter(x => x.approved).length}</b><span>מאושרים</span></div><div class="stat"><b class="${pend ? "bad" : ""}">${pend}</b><span>ממתינים</span></div><div class="stat"><b>${state.results.length}</b><span>תוצאות</span></div></div>
   <div class="tabs">${tabs.map(([k, v]) => `<button class="chip ${ADM.tab === k ? "on" : ""}" data-at="${k}">${v}</button>`).join("")}</div>`;
@@ -277,6 +283,7 @@ async function viewAdmin() {
   if (ADM.tab === "results") h += admResults();
   if (ADM.tab === "comments") h += admComments();
   if (ADM.tab === "games") h += admGames();
+  if (ADM.tab === "disputes") h += admDisputes();
   $("#app").innerHTML = h;
   $$("[data-at]").forEach(b => b.onclick = () => { ADM.tab = b.dataset.at; viewAdmin(); });
   $$("[data-af]").forEach(s => s.onchange = () => { ADM[s.dataset.af] = s.value; viewAdmin(); });
@@ -331,6 +338,25 @@ async function admDeleteResult(id) {
   const r = state.allResults.find(x => x.id === id);
   if (!confirm(`למחוק את התוצאה של ${P(r.player_id).name} ב-${state.gmap[r.game_id]?.name} (${shortDate(r.play_date)})?`)) return;
   if (await admRpc("admin_delete_result", { p_result: id }, "נמחק")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
+}
+function admDisputes() {
+  const byRes = {};
+  (state.disputes || []).filter(x => x.status === "open").forEach(x => (byRes[x.result_id] ||= []).push(x));
+  const ids = Object.keys(byRes);
+  const rows = ids.map(id => {
+    const r = state.allResults.find(x => x.id === id); if (!r) return "";
+    const g = state.gmap[r.game_id], susp = state.suspendedIds.has(id);
+    return `<div class="adm-user"><div class="row">${r.proof_url ? `<img class="thumb" src="${esc(r.proof_url)}" onclick="openProof('${id}')" alt="">` : `<span class="thumb none">—</span>`}
+      <div class="grow"><b>${esc(P(r.player_id).name)}</b> · ${esc(g?.name)} · ${fmtScore(g, r.score)}${r.top_pct != null ? " · " + fmtTop(+r.top_pct) : ""}
+      <div class="muted small">${shortDate(r.play_date)} · ערערו: ${byRes[id].map(x => esc(P(x.player_id).name)).join(", ")}</div>
+      ${susp ? `<span class="tag bad">מושהה – מחכה לצילום</span>` : `<span class="tag warn">יש צילום – צריך לבדוק</span>`}</div></div>
+      <div class="row wrapbtn"><button class="btn small" onclick="admResolve('${id}',true)">✓ התוצאה תקינה</button><button class="btn small danger" onclick="admResolve('${id}',false)">🗑️ מחק תוצאה</button><button class="btn small ghost" onclick="openProof('${id}')">פתח</button></div></div>`;
+  }).join("");
+  return `<div class="card"><p class="muted small top0">תוצאה בלי צילום שערערו עליה לא נספרת עד שהשחקן מעלה צילום. תוצאה עם צילום מחכה לבדיקה שלך.</p><div class="list">${rows || `<div class="empty">אין ערעורים פתוחים</div>`}</div></div>`;
+}
+async function admResolve(id, keep) {
+  if (!keep && !confirm("למחוק את התוצאה? אי אפשר לבטל.")) return;
+  if (await admRpc("admin_resolve_dispute", { p_result: id, p_keep: keep }, keep ? "הערעור נסגר – התוצאה נשארת" : "התוצאה נמחקה")) { await refresh(); location.hash = "#admin"; viewAdmin(); }
 }
 function admComments() {
   const list = [...state.comments].sort((p, q) => q.created_at.localeCompare(p.created_at));
@@ -400,7 +426,7 @@ function viewChooseGames() {
 }
 
 /* ---------- what's new (once per version per device) ---------- */
-const VERSION = "1.3"; // change to show the popup again to everyone
+const VERSION = "1.3.1"; // change to show the popup again to everyone
 function whatsNew() {
   if (maybeInstall()) return;
   try { if (localStorage.getItem("dg_seen") === VERSION) return; } catch { return; }
@@ -408,7 +434,8 @@ function whatsNew() {
   const items = [
     ["🔟", "משחק חדש: Football Tenable", "מדורג לפי כמה שמות מצאת מתוך 10. מי שמצא את כל ה-10 – שובר שוויון לפי כמה חיים נשארו ❤️ (נרשמים ב\"אני\")"],
     ["🏛️", "אחוזון גם ב-Eraly", "מעכשיו מכניסים גם את האחוזון ש-Eraly מראה בסוף (Top X%)"],
-    ["📸", "צילום מסך – כבר לא חובה", "אפשר להעלות תוצאה גם בלי צילום. מי שרוצה – עדיין יכול לצרף"]
+    ["📸", "צילום מסך – כבר לא חובה", "אפשר להעלות תוצאה גם בלי צילום. מי שרוצה – עדיין יכול לצרף"],
+    ["⚖️", "ערעור על תוצאות", "חושד בתוצאה של מישהו? לחץ עליה ← \"ערער\". אם אין לה צילום מסך – היא לא נספרת עד שהוא מעלה צילום. כדאי לצרף צילום מראש 😉"]
   ];
   $("#sheet").innerHTML = `<div class="wn-head"><img class="logo-big" src="icons/logo.svg" alt=""><div class="wn-v">גרסה חדשה</div><h1 dir="ltr">The Daily Grind 1.3</h1><p class="muted">הנה מה שחדש:</p></div>
     <div class="wn-list">${items.map(([i, t, d]) => `<div class="wn"><span>${i}</span><div><b>${t}</b><div class="muted small">${d}</div></div></div>`).join("")}</div>
@@ -472,6 +499,10 @@ function viewToday() {
     <div class="grow"><h3>${isToday ? (done === mine.length && mine.length ? "סיימת את כל המשחקים שלך 🎉" : "המשחקים שלך היום") : "המשחקים שלך ב" + niceDate(d)}</h3>
     <div class="chips">${mine.map(g => `<button class="gchip ${doneIds.has(g.id) ? "done" : ""}" style="--c:${gameColor(g)}" onclick="${doneIds.has(g.id) ? "" : `openSubmit('${g.id}','${d}')`}">${esc(g.emoji)} ${esc(g.name)}${doneIds.has(g.id) ? " ✓" : ""}</button>`).join("") || `<a href="#me" class="muted small">בחר משחקים ב"אני"</a>`}</div></div></div>`;
 
+  const myDisp = state.allResults.filter(r => r.player_id === state.me.id && state.suspendedIds.has(r.id));
+  if (myDisp.length) h += `<div class="card disp bad"><b>⚖️ ערערו על ${myDisp.length} מהתוצאות שלך</b><div class="small">הן לא נספרות עד שתעלה צילום מסך:</div><div class="chips" style="margin-top:8px">${myDisp.map(r => `<button class="gchip" style="--c:${gameColor(state.gmap[r.game_id])}" onclick="openProof('${r.id}')">${esc(state.gmap[r.game_id]?.emoji)} ${esc(state.gmap[r.game_id]?.name)} · ${shortDate(r.play_date)} 📸</button>`).join("")}</div></div>`;
+  const reviewCount = state.status?.is_admin ? new Set((state.disputes || []).filter(x => x.status === "open" && !state.suspendedIds.has(x.result_id)).map(x => x.result_id)).size : 0;
+  if (reviewCount) h += `<a class="card row adm-alert" href="#admin" onclick="ADM.tab='disputes'"><span style="font-size:24px">⚖️</span><div class="grow"><b>${reviewCount} ערעורים מחכים לבדיקה שלך</b><div class="muted small">תוצאות עם צילום מסך שמישהו ערער עליהן</div></div><span>←</span></a>`;
   if (state.status?.is_admin && state.pendingCount) h += `<a class="card row adm-alert" href="#admin"><span style="font-size:24px">🛡️</span><div class="grow"><b>${state.pendingCount} משתמשים מחכים לאישור שלך</b><div class="muted small">לחץ כדי לאשר</div></div><span>←</span></a>`;
   // who hasn't played (today) / who skipped (past)
   const pending = state.players.filter(p => !p.rejected_at).map(p => {
@@ -494,12 +525,13 @@ function viewToday() {
     const list = dayRes.filter(r => r.game_id === g.id).sort((a, b) => a.rank - b.rank);
     state._dp = dp;
     const miss = isToday ? [] : state.missed.filter(r => r.play_date === d && r.game_id === g.id);
+    const susp = state.allResults.filter(r => r.play_date === d && r.game_id === g.id && state.suspendedIds.has(r.id));
     const mineR = list.find(r => r.player_id === state.me.id);
     h += `<div class="card game" style="--c:${gameColor(g)}"><div class="game-head"><div class="gi">${esc(g.emoji)}</div>
       <div class="grow"><h3>${esc(g.name)}</h3><div class="muted small">${list.length}${dp[g.id].pool > list.length ? ` מתוך ${dp[g.id].pool}` : ""} שיחקו · ${g.higher_better ? "גבוה = טוב" : "נמוך = טוב"}</div></div>
       <a class="btn small ghost" href="${esc(g.url)}" target="_blank" rel="noopener">שחק ↗</a>
       ${d >= S.addDays(t, -3) ? (canSubmit(g.id, d) ? `<button class="btn small ${mineR ? "sec" : ""}" onclick="openSubmit('${g.id}','${d}')">${mineR ? "ערוך" : "＋ הוסף"}</button>` : `<a class="tag" href="#me">לא רשום</a>`) : ""}</div>`;
-    h += list.length || miss.length ? `<div class="list">${list.map(r => resultRow(r, g)).join("")}${miss.map(r => resultRow(r, g)).join("")}</div>` : `<div class="empty">עוד אף אחד</div>`;
+    h += list.length || miss.length || susp.length ? `<div class="list">${list.map(r => resultRow(r, g)).join("")}${susp.map(r => `<div class="li missed susp" onclick="openProof('${r.id}')"><span class="pos">⚖️</span>${who(r.player_id)}<span class="grow"></span><span class="tag">בערעור · מחכה לצילום</span><span class="score">${fmtScore(g, r.score)}</span></div>`).join("")}${miss.map(r => resultRow(r, g)).join("")}</div>` : `<div class="empty">עוד אף אחד</div>`;
     h += `</div>`;
   }
   $("#app").innerHTML = h;
@@ -678,7 +710,7 @@ function viewMe() {
     <p class="muted small">באייפון: Safari ← כפתור שיתוף ← "הוסף למסך הבית".</p><button class="btn sec block hidden" id="install">התקן עכשיו</button></div>
   <div class="card"><h3>🔑 קוד העברה</h3><p class="muted small top0">להתחברות ממכשיר אחר. אל תשתף אותו.</p>
     <div class="code hidden" id="cd">${esc(me.secret)}</div><div class="row"><button class="btn sec grow" id="show">הצג</button><button class="btn sec grow" id="copy">העתק</button></div></div>
-  <div class="card"><h3>התוצאות שלי (${mine.length})</h3><div class="list">${mine.slice(0, 60).map(r => `<div class="li"><span class="av">${esc(state.gmap[r.game_id]?.emoji)}</span><span class="name">${esc(state.gmap[r.game_id]?.name)} <span class="muted small">${shortDate(r.play_date)}</span></span>${state.hiddenIds.has(r.id) ? `<span class="tag bad" title="לא רשום למשחק">לא נספר</span>` : ""}<span class="grow"></span><span class="score">${fmtScore(state.gmap[r.game_id], r.score)}</span><button class="btn small danger" data-del="${r.id}">מחק</button></div>`).join("") || `<div class="empty">אין עדיין</div>`}</div></div>
+  <div class="card"><h3>התוצאות שלי (${mine.length})</h3><div class="list">${mine.slice(0, 60).map(r => `<div class="li"><span class="av">${esc(state.gmap[r.game_id]?.emoji)}</span><span class="name">${esc(state.gmap[r.game_id]?.name)} <span class="muted small">${shortDate(r.play_date)}</span></span>${state.suspendedIds.has(r.id) ? `<button class="tag bad" onclick="openProof('${r.id}')">⚖️ בערעור – העלה צילום</button>` : state.hiddenIds.has(r.id) ? `<span class="tag bad" title="לא רשום למשחק">לא נספר</span>` : ""}<span class="grow"></span><span class="score">${fmtScore(state.gmap[r.game_id], r.score)}</span><button class="btn small danger" data-del="${r.id}">מחק</button></div>`).join("") || `<div class="empty">אין עדיין</div>`}</div></div>
   <div id="adm"></div>
   <button class="btn ghost block" id="out">התנתק מהמכשיר</button>`;
   if (state.status?.is_admin) $("#adm").innerHTML = `<a class="btn block big" href="#admin" style="margin-bottom:12px">🛡️ מסך ניהול</a>`;
@@ -814,19 +846,52 @@ function openSubmit(gameId, date) {
   };
   $("#modal").classList.remove("hidden"); draw();
 }
+function disputeBox(r) {
+  const open = (state.disputes || []).filter(x => x.result_id === r.id && x.status === "open");
+  const mine = r.player_id === state.me.id, iDisputed = open.some(x => x.player_id === state.me.id);
+  const who = open.map(x => esc(P(x.player_id).name)).join(", ");
+  if (state.suspendedIds.has(r.id)) return `<div class="disp bad"><b>⚖️ ${mine ? "ערערו על התוצאה שלך" : "התוצאה בערעור"}</b><div class="small">${who} ערער/ו. בלי צילום מסך התוצאה לא נספרת${mine ? " – העלה צילום מסך כדי שתחזור." : " עד שיעלה צילום."}</div>${mine ? `<label class="btn block" for="dpf" style="margin-top:8px;text-align:center">📸 העלה צילום מסך</label><input id="dpf" type="file" accept="image/*" class="hidden">` : ""}</div>`;
+  if (open.length) return `<div class="disp warn"><b>⚖️ בבדיקת מנהל</b><div class="small">${who} ערער/ו על התוצאה. יש צילום מסך – עמית יבדוק.</div></div>`;
+  if (mine || iDisputed || !(state.status?.approved || state.status?.is_admin)) return "";
+  return `<button class="btn ghost block small" style="margin:8px 0" onclick="disputeResult('${r.id}')">⚖️ ערער על התוצאה</button>`;
+}
+async function disputeResult(id) {
+  const r = state.allResults.find(x => x.id === id);
+  const msg = r.proof_url ? "לערער על התוצאה? יש לה צילום מסך, אז עמית יבדוק אותה." : "לערער על התוצאה? אין לה צילום מסך – היא לא תיספר עד שהשחקן יעלה צילום.";
+  if (!confirm(msg) || preview()) return;
+  const { data, error } = await sb.rpc("dispute_result", { p_id: state.me.id, p_secret: state.me.secret, p_result: id });
+  if (error) return toast(errMsg(error), 1);
+  toast(data === "suspended" ? "הערעור נשלח – התוצאה מושהית ⚖️" : "הערעור נשלח לעמית ⚖️");
+  await refresh(); openProof(id);
+}
+async function uploadProof(id, file) {
+  toast("מעלה…");
+  try {
+    const blob = await compress(file);
+    const path = `${state.me.id}/proof_${id}_${Date.now()}.jpg`;
+    const up = await sb.storage.from("proofs").upload(path, blob, { contentType: blob.type || "image/jpeg" });
+    if (up.error) throw up.error;
+    const url = sb.storage.from("proofs").getPublicUrl(path).data.publicUrl;
+    const { error } = await sb.rpc("add_proof", { p_id: state.me.id, p_secret: state.me.secret, p_result: id, p_proof: url });
+    if (error) throw error;
+    toast("הצילום נוסף ✓ התוצאה חוזרת להיספר"); await refresh(); openProof(id);
+  } catch (e) { toast(errMsg(e), 1); }
+}
 function openProof(id) {
-  const r = state.results.find(x => x.id === id); if (!r) return;
+  const r = (state.allResults || state.results).find(x => x.id === id); if (!r) return;
   const g = state.gmap[r.game_id];
   const mineRx = new Set(state.reactions.filter(x => x.result_id === id && x.player_id === state.me.id).map(x => x.emoji));
   const all = state.reactions.filter(x => x.result_id === id);
   $("#sheet").innerHTML = `<div class="sheet-h"><h3>${esc(P(r.player_id).avatar)} ${esc(P(r.player_id).name)} · ${esc(g?.name)}</h3><button class="x" onclick="closeModal()">✕</button></div>
     <div class="proof-top"><div class="score big">${fmtScore(g, r.score)}</div><div class="muted small">${niceDate(r.play_date)}${r.top_pct != null ? " · " + fmtTop(+r.top_pct) + " בעולם" : ""}${r.n > 1 ? ` · מקום ${r.rank}/${r.n} בחברים` : ""}</div></div>
+    ${disputeBox(r)}
     <div class="reacts">${REACTS.map(e => { const n = all.filter(x => x.emoji === e).length; return `<button class="${mineRx.has(e) ? "on" : ""}" onclick="toggleReact('${id}','${e}')">${e}${n ? `<small>${n}</small>` : ""}</button>`; }).join("")}</div>
     ${all.length ? `<div class="muted small rx-who">${all.map(x => `${x.emoji} ${esc(P(x.player_id).name)}`).join(" · ")}</div>` : ""}
     <div class="comments">${state.comments.filter(c => c.result_id === id).map(c => `<div class="cm"><span class="av">${esc(P(c.player_id).avatar)}</span><div class="grow"><b>${esc(P(c.player_id).name)}</b> <span class="muted small">${timeAgo(c.created_at)}</span><div>${esc(c.body)}</div></div>${c.player_id === state.me.id ? `<button class="x sm" onclick="delComment('${c.id}','${id}')">✕</button>` : ""}</div>`).join("")}
       <div class="cm-new"><input id="cmt" maxlength="200" placeholder="${r.player_id === state.me.id ? "תגיב…" : "טראש טוק 😈"}"><button class="btn small" id="cmsend">שלח</button></div></div>
     ${r.proof_url ? `<img class="full" src="${esc(r.proof_url)}" alt="צילום מסך">` : `<p class="muted small center">בלי צילום מסך</p>`}`;
   $("#modal").classList.remove("hidden");
+  if ($("#dpf")) $("#dpf").onchange = e => { const f = e.target.files[0]; if (f) uploadProof(id, f); };
   const send = async () => {
     const body = $("#cmt").value.trim(); if (!body) return;
     if (preview()) return;
