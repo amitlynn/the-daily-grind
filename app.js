@@ -432,7 +432,7 @@ function whatsNew() {
   try { if (localStorage.getItem("dg_seen") === VERSION) return; } catch { return; }
   if (!$("#modal").classList.contains("hidden")) return;
   const items = [
-    ["🔟", "משחק חדש: Football Tenable", "מדורג לפי כמה שמות מצאת מתוך 10. מי שמצא את כל ה-10 – שובר שוויון לפי כמה חיים נשארו ❤️ (נרשמים ב\"אני\")"],
+    ["🔟", "משחק חדש: TenaBall", "מדורג לפי כמה שמות מצאת מתוך 10. מי שמצא את כל ה-10 – שובר שוויון לפי כמה חיים נשארו ❤️ (נרשמים ב\"אני\")"],
     ["🏛️", "אחוזון גם ב-Eraly", "מעכשיו מכניסים גם את האחוזון ש-Eraly מראה בסוף (Top X%)"],
     ["📸", "צילום מסך – כבר לא חובה", "אפשר להעלות תוצאה גם בלי צילום. מי שרוצה – עדיין יכול לצרף"],
     ["⚖️", "ערעור על תוצאות", "חושד בתוצאה של מישהו? לחץ עליה ← \"ערער\". אם אין לה צילום מסך – היא לא נספרת עד שהוא מעלה צילום. כדאי לצרף צילום מראש 😉"]
@@ -753,7 +753,7 @@ async function compress(file) {
 }
 function openSubmit(gameId, date) {
   const t = today();
-  let d = date || t, file = null, pmode = "top", pre = { score: null, top: null };
+  let d = date || t, file = null, pmode = "better", pre = { score: null, top: null };
   const allowed = () => state.games.filter(x => canSubmit(x.id, d));
   if (!allowed().length) {
     $("#sheet").innerHTML = `<div class="sheet-h"><h3>אין לך משחקים</h3><button class="x" onclick="closeModal()">✕</button></div><p>אפשר להעלות תוצאות רק למשחקים שאתה רשום אליהם.</p><a class="btn block" href="#me" onclick="closeModal()">בחר משחקים</a>`;
@@ -782,7 +782,7 @@ function openSubmit(gameId, date) {
         : G.id === "wordle" ? `<div class="chips">${[1,2,3,4,5,6,7].map(n => `<button class="chip ${+scoreVal === n ? "on" : ""}" data-w="${n}">${n === 7 ? "X" : n}</button>`).join("")}</div><input id="sc" type="hidden" value="${scoreVal}">`
         : `<input id="sc" type="number" inputmode="decimal" step="${G.decimals ? Math.pow(10, -G.decimals) : 1}" value="${scoreVal}" placeholder="${G.higher_better ? "למשל 420" : "למשל 1.85"}">`}
         ${G.hint ? `<div class="muted small">${esc(G.hint)}</div>` : ""}</div>
-      ${G.has_pct !== false ? `<div><label>אחוזון מהמשחק</label><div class="seg"><button class="${pmode === "top" ? "on" : ""}" data-pm="top">Top X%</button><button class="${pmode === "better" ? "on" : ""}" data-pm="better">Better than</button></div>
+      ${G.has_pct !== false ? `<div><label>אחוזון מהמשחק</label><div class="seg"><button class="${pmode === "better" ? "on" : ""}" data-pm="better">Better than</button><button class="${pmode === "top" ? "on" : ""}" data-pm="top">Top X%</button></div>
         <input id="pc" type="number" inputmode="decimal" step="0.1" min="0" max="100" value="${topVal}" placeholder="${pmode === "top" ? "8" : "92"}"></div>` : ""}</div>
       <label>צילום מסך <span class="muted">(רשות)</span></label>
       <label class="drop" for="fl">${file || ex ? `<img id="pv" src="${file ? URL.createObjectURL(file) : esc(ex.proof_url)}">` : "📸 בחר צילום מסך"}</label>
