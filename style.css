@@ -233,3 +233,5 @@ select{width:100%;background:var(--input);border:1px solid var(--line);color:var
 
 .brand{white-space:nowrap;font-size:17px}
 .me-chip a:last-child{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+
+.thumb.none{display:grid;place-items:center;background:var(--card2);color:var(--mute);width:40px;height:40px;border-radius:8px;flex:none;cursor:pointer}

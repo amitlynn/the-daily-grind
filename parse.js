@@ -11,6 +11,14 @@
       if ((m = t.match(/wordle[^\n]*?\b([1-6xX])\s*\/\s*6/i))) out.score = /x/i.test(m[1]) ? 7 : +m[1];
       return out;
     }
+    if (game.id === "football-tenable") {
+      if ((m = t.match(/(\d{1,2})\s*\/\s*10/))) {
+        let names = Math.min(10, +m[1]), lives = 0;
+        if (names === 10) { const hearts = (t.match(/❤️|❤|♥/g) || []).length; const lm = t.match(/(\d)\s*(?:lives|life|חיים)/i); lives = Math.min(3, lm ? +lm[1] : hearts); }
+        out.score = names + lives / 10;
+      }
+      return out;
+    }
     if (game.id === "fermi") {
       if ((m = t.match(/(\d+(?:\.\d+)?)\s*[×x✕]/))) out.score = +m[1];
       return out;

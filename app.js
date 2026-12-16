@@ -40,6 +40,7 @@ function niceDate(d) {
 const shortDate = d => { const dt = new Date(d + "T12:00:00Z"); return `${dt.getUTCDate()}.${dt.getUTCMonth() + 1}`; };
 function fmtScore(g, s) {
   if (s == null || g == null) return "—";
+  if (g.id === "football-tenable") { const v = +s, names = Math.floor(v + 1e-9), lives = Math.round((v - names) * 10); return names >= 10 ? `10/10${lives ? " ❤️" + lives : ""}` : Number.isInteger(v) ? `${names}/10` : `${v.toFixed(1)}/10`; }
   if (g.id === "wordle") return +s >= 7 ? "X/6" : (+s).toFixed(Number.isInteger(+s) ? 0 : 1) + "/6";
   const dec = g.decimals || 0;
   if (g.id === "fermi") return (+s).toFixed(2) + "×";
@@ -315,7 +316,7 @@ function admResults() {
       <select data-af="fDate"><option value="">כל הימים</option>${dates.map(d => `<option value="${d}" ${ADM.fDate === d ? "selected" : ""}>${shortDate(d)}</option>`).join("")}</select></div>
     <div class="muted small" style="margin:8px 0">${list.length} תוצאות${list.length > 150 ? " (מוצגות 150 הראשונות)" : ""}</div>
     <div class="list">${list.slice(0, 150).map(r => { const g = state.gmap[r.game_id]; return `<div class="li adm">
-      <img class="thumb" src="${esc(r.proof_url)}" loading="lazy" onclick="openProof('${r.id}')" alt="">
+      ${r.proof_url ? `<img class="thumb" src="${esc(r.proof_url)}" loading="lazy" onclick="openProof('${r.id}')" alt="">` : `<span class="thumb none" onclick="openProof('${r.id}')">—</span>`}
       <div class="grow"><b>${esc(P(r.player_id).name)}</b> · ${esc(g?.name || r.game_id)}${state.hiddenIds?.has(r.id) ? ` <span class="tag bad">לא נספר – לא רשום</span>` : ""}<div class="muted small">${shortDate(r.play_date)} · ${fmtScore(g, r.score)}${r.top_pct != null ? " · " + fmtTop(+r.top_pct) : ""}</div></div>
       <button class="btn small ghost" onclick="admEditResult('${r.id}')">✏️</button><button class="btn small danger" onclick="admDeleteResult('${r.id}')">🗑️</button></div>`; }).join("") || `<div class="empty">אין תוצאות</div>`}</div></div>`;
 }
@@ -399,26 +400,17 @@ function viewChooseGames() {
 }
 
 /* ---------- what's new (once per version per device) ---------- */
-const VERSION = "1.2-approval"; // change to show the popup again to everyone
+const VERSION = "1.3"; // change to show the popup again to everyone
 function whatsNew() {
   if (maybeInstall()) return;
   try { if (localStorage.getItem("dg_seen") === VERSION) return; } catch { return; }
   if (!$("#modal").classList.contains("hidden")) return;
   const items = [
-    ["🏆", "שם חדש: The Daily Grind", "עיצוב חדש לגמרי, עם מצב בהיר וכהה (☀️/🌙 למעלה)"],
-    ["🏛️", "משחקים חדשים", "Eraly ו-Wordle נוספו לליגה"],
-    ["🛡️", "אישור משתמשים", "כל משתמש ממלא שם פרטי אמיתי ומחכה לאישור של עמית"],
-    ["🎮", "המשחקים שלי", "כל אחד נרשם למשחקים שלו ומעלה רק אותם. משחק שלא הועלה = נספר כתוצאה הכי גרועה 😈 עזיבת משחק – רק אחרי שבוע"],
-    ["🏆", "דירוג נקודות כללי", "נקודה על כל שחקן שעקפת בכל משחק (רעיון של רועי). לחצו על i להסבר"],
-    ["📊", "טבלאות חדשות", "טבלה לכל משחק לפי ממוצע נקודות, וטבלת נפח של מי משחק הכי הרבה"],
-    ["📋", "הדבקת טקסט שיתוף", "מעתיקים את התוצאה מהמשחק – והניקוד מתמלא לבד"],
-    ["🔥", "ריאקשנים וטראש טוק", "לוחצים על תוצאה של חבר ומגיבים"],
-    ["⏳", "מי עוד לא שיחק", "רואים מי חסר היום ושולחים תזכורת לקבוצה"],
-    ["⭐", "סיכום שבועי", "Wrapped של השבוע: אלופים, מלך הנפח ומי הבריז"],
-    ["🏅", "תגים, גרפים והיכל הבושה", "17 תגים לאסוף, גרף אישי לכל משחק, והתוצאות הכי גרועות 💀"],
-    ["🎉", "קונפטי", "כשמסיימים את כל המשחקים או לוקחים מקום ראשון"]
+    ["🔟", "משחק חדש: Football Tenable", "מדורג לפי כמה שמות מצאת מתוך 10. מי שמצא את כל ה-10 – שובר שוויון לפי כמה חיים נשארו ❤️ (נרשמים ב\"אני\")"],
+    ["🏛️", "אחוזון גם ב-Eraly", "מעכשיו מכניסים גם את האחוזון ש-Eraly מראה בסוף (Top X%)"],
+    ["📸", "צילום מסך – כבר לא חובה", "אפשר להעלות תוצאה גם בלי צילום. מי שרוצה – עדיין יכול לצרף"]
   ];
-  $("#sheet").innerHTML = `<div class="wn-head"><img class="logo-big" src="icons/logo.svg" alt=""><div class="wn-v">גרסה חדשה</div><h1 dir="ltr">The Daily Grind 1.2</h1><p class="muted">הנה מה שחדש:</p></div>
+  $("#sheet").innerHTML = `<div class="wn-head"><img class="logo-big" src="icons/logo.svg" alt=""><div class="wn-v">גרסה חדשה</div><h1 dir="ltr">The Daily Grind 1.3</h1><p class="muted">הנה מה שחדש:</p></div>
     <div class="wn-list">${items.map(([i, t, d]) => `<div class="wn"><span>${i}</span><div><b>${t}</b><div class="muted small">${d}</div></div></div>`).join("")}</div>
     <button class="btn block big" id="wnok">יאללה, בואו נשחק 🚀</button>`;
   $("#modal").classList.remove("hidden");
@@ -441,7 +433,7 @@ async function toggleReact(rid, emoji) {
 }
 
 /* ---------- today ---------- */
-function gameColor(g) { return { fermi: "#f5c518", krillion: "#38bdf8", cinecode: "#f97316", topbinz: "#ec4899", "topbinz-niche": "#a855f7", eraly: "#eab308", wordle: "#22c55e" }[g.id] || "#7c5cff"; }
+function gameColor(g) { return { fermi: "#f5c518", krillion: "#38bdf8", cinecode: "#f97316", topbinz: "#ec4899", "topbinz-niche": "#a855f7", eraly: "#eab308", wordle: "#22c55e", "football-tenable": "#16a34a" }[g.id] || "#7c5cff"; }
 function resultRow(r, g) {
   if (r.missed) return `<div class="li missed"><span class="pos">—</span>${who(r.player_id)}<span class="grow"></span><span class="tag">לא העלה · נספר ${fmtScore(g, r.score)}</span></div>`;
   return `<div class="li ${r.player_id === state.me.id ? "me" : ""}" onclick="openProof('${r.id}')">
@@ -751,12 +743,16 @@ function openSubmit(gameId, date) {
       <button class="paste" id="pst">📋 הדבק את טקסט השיתוף מהמשחק<small>לוחצים "Share / Copy" במשחק, ואז כאן – הניקוד יתמלא לבד</small></button>
       <textarea id="ptx" class="hidden" rows="3" placeholder="הדבק כאן את הטקסט"></textarea>
       <div class="two"><div><label>${esc(G.score_label)}</label>
-        ${G.id === "wordle" ? `<div class="chips">${[1,2,3,4,5,6,7].map(n => `<button class="chip ${+scoreVal === n ? "on" : ""}" data-w="${n}">${n === 7 ? "X" : n}</button>`).join("")}</div><input id="sc" type="hidden" value="${scoreVal}">`
+        ${G.id === "football-tenable" ? (() => { const v = scoreVal === "" ? null : +scoreVal, names = v == null ? null : Math.floor(v + 1e-9), lives = v == null ? 0 : Math.round((v - names) * 10);
+            return `<div class="chips">${[0,1,2,3,4,5,6,7,8,9,10].map(n => `<button class="chip ${names === n ? "on" : ""}" data-tn="${n}">${n}</button>`).join("")}</div>
+            ${names === 10 ? `<label>כמה חיים נשארו?</label><div class="chips">${[0,1,2,3].map(n => `<button class="chip ${lives === n ? "on" : ""}" data-tl="${n}">${"❤️".repeat(n) || "0"}</button>`).join("")}</div>` : ""}
+            <input id="sc" type="hidden" value="${scoreVal}">`; })()
+        : G.id === "wordle" ? `<div class="chips">${[1,2,3,4,5,6,7].map(n => `<button class="chip ${+scoreVal === n ? "on" : ""}" data-w="${n}">${n === 7 ? "X" : n}</button>`).join("")}</div><input id="sc" type="hidden" value="${scoreVal}">`
         : `<input id="sc" type="number" inputmode="decimal" step="${G.decimals ? Math.pow(10, -G.decimals) : 1}" value="${scoreVal}" placeholder="${G.higher_better ? "למשל 420" : "למשל 1.85"}">`}
         ${G.hint ? `<div class="muted small">${esc(G.hint)}</div>` : ""}</div>
       ${G.has_pct !== false ? `<div><label>אחוזון מהמשחק</label><div class="seg"><button class="${pmode === "top" ? "on" : ""}" data-pm="top">Top X%</button><button class="${pmode === "better" ? "on" : ""}" data-pm="better">Better than</button></div>
         <input id="pc" type="number" inputmode="decimal" step="0.1" min="0" max="100" value="${topVal}" placeholder="${pmode === "top" ? "8" : "92"}"></div>` : ""}</div>
-      <label>צילום מסך (חובה)</label>
+      <label>צילום מסך <span class="muted">(רשות)</span></label>
       <label class="drop" for="fl">${file || ex ? `<img id="pv" src="${file ? URL.createObjectURL(file) : esc(ex.proof_url)}">` : "📸 בחר צילום מסך"}</label>
       <input id="fl" type="file" accept="image/*" class="hidden">
       <button class="btn block big" id="send">${ex ? "עדכן תוצאה" : "שלח תוצאה"}</button>
@@ -767,6 +763,8 @@ function openSubmit(gameId, date) {
     $$("[data-sd]").forEach(b => b.onclick = () => { d = b.dataset.sd; draw(); });
     $$("[data-pm]").forEach(b => b.onclick = () => { pmode = b.dataset.pm; draw(); });
     $$("[data-w]").forEach(b => b.onclick = () => { pre.score = +b.dataset.w; draw(); });
+    $$("[data-tn]").forEach(b => b.onclick = () => { pre.score = +b.dataset.tn; draw(); });
+    $$("[data-tl]").forEach(b => b.onclick = () => { pre.score = 10 + (+b.dataset.tl) / 10; draw(); });
     $("#fl").onchange = e => { file = e.target.files[0] || null; draw(); };
     const applyText = txt => {
       const r = window.parseShare(txt, G);
@@ -791,11 +789,10 @@ function openSubmit(gameId, date) {
         if (pv === "" || isNaN(+pv) || +pv < 0 || +pv > 100) return toast("הכנס אחוזון מהמשחק (0–100)", 1);
         top = pmode === "top" ? +pv : 100 - +pv;
       }
-      if (!file && !ex) return toast("חייב לצרף צילום מסך 📸", 1);
       if (preview()) return;
       const btn = $("#send"); btn.disabled = true; btn.textContent = "שולח…";
       try {
-        let url = ex?.proof_url;
+        let url = ex?.proof_url || null;
         if (file) {
           const blob = await compress(file);
           const path = `${state.me.id}/${d}_${g}_${Date.now()}.jpg`;
@@ -828,7 +825,7 @@ function openProof(id) {
     ${all.length ? `<div class="muted small rx-who">${all.map(x => `${x.emoji} ${esc(P(x.player_id).name)}`).join(" · ")}</div>` : ""}
     <div class="comments">${state.comments.filter(c => c.result_id === id).map(c => `<div class="cm"><span class="av">${esc(P(c.player_id).avatar)}</span><div class="grow"><b>${esc(P(c.player_id).name)}</b> <span class="muted small">${timeAgo(c.created_at)}</span><div>${esc(c.body)}</div></div>${c.player_id === state.me.id ? `<button class="x sm" onclick="delComment('${c.id}','${id}')">✕</button>` : ""}</div>`).join("")}
       <div class="cm-new"><input id="cmt" maxlength="200" placeholder="${r.player_id === state.me.id ? "תגיב…" : "טראש טוק 😈"}"><button class="btn small" id="cmsend">שלח</button></div></div>
-    <img class="full" src="${esc(r.proof_url)}" alt="צילום מסך">`;
+    ${r.proof_url ? `<img class="full" src="${esc(r.proof_url)}" alt="צילום מסך">` : `<p class="muted small center">בלי צילום מסך</p>`}`;
   $("#modal").classList.remove("hidden");
   const send = async () => {
     const body = $("#cmt").value.trim(); if (!body) return;
